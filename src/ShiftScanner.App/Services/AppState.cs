@@ -1,0 +1,76 @@
+using OpenCvSharp;
+using ShiftScanner.Core.Ocr;
+using ShiftScanner.Core.Profile;
+using ShiftScanner.Core.Setup;
+
+namespace ShiftScanner.App.Services;
+
+/// <summary>Everything the setup screens share, plus the saved configuration.</summary>
+public sealed class AppState
+{
+    public static AppState Current { get; } = new();
+
+    public AppConfig Config { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "config"));
+    public UserProfile? Profile { get; set; }
+    public ScheduleTemplate? Template { get; set; }
+
+    // Setup in progress
+    public string? PhotoPath { get; set; }
+    public Mat? Photo { get; set; }
+    public SetupProposal? Proposal { get; set; }
+    public SetupAnalyzer? Analyzer { get; set; }
+
+    private IOcrEngine? _ocr;
+    private readonly SemaphoreSlim _ocrLock = new(1, 1);
+
+    public void Load()
+    {
+        Profile = Config.LoadProfile();
+        Template = Config.LoadTemplate();
+    }
+
+    public bool IsSetUp => Profile is not null && Template is not null;
+
+    /// <summary>The text reader, created once. The English model is copied out of the app package on first use.</summary>
+    public async Task<IOcrEngine> GetOcrAsync()
+    {
+        await _ocrLock.WaitAsync();
+        try
+        {
+            if (_ocr is not null) return _ocr;
+            var folder = Path.Combine(FileSystem.AppDataDirectory, "tessdata");
+            var file = Path.Combine(folder, "eng.traineddata");
+            if (!File.Exists(file))
+            {
+                Directory.CreateDirectory(folder);
+                await using var src = await FileSystem.OpenAppPackageFileAsync("eng.traineddata");
+                await using var dst = File.Create(file + ".tmp");
+                await src.CopyToAsync(dst);
+                dst.Close();
+                File.Move(file + ".tmp", file, overwrite: true);
+            }
+            _ocr = new AndroidOcrEngine(folder);
+            return _ocr;
+        }
+        finally { _ocrLock.Release(); }
+    }
+
+    /// <summary>Copies a picked or captured photo into app storage and loads it (EXIF rotation applied).</summary>
+    public async Task<bool> UsePhotoAsync(FileResult file)
+    {
+        var path = Path.Combine(FileSystem.CacheDirectory, "example" + Path.GetExtension(file.FileName));
+        await using (var src = await file.OpenReadAsync())
+        await using (var dst = File.Create(path))
+            await src.CopyToAsync(dst);
+        Photo?.Dispose();
+        Photo = Cv2.ImRead(path, ImreadModes.Color);
+        PhotoPath = path;
+        return !Photo.Empty();
+    }
+
+    public static ImageSource ToImage(Mat mat)
+    {
+        Cv2.ImEncode(".jpg", mat, out var bytes, new ImageEncodingParam(ImwriteFlags.JpegQuality, 88));
+        return ImageSource.FromStream(() => new MemoryStream(bytes));
+    }
+}

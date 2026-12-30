@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\ShiftScanner.Core\ShiftScanner.Core.csproj" />
+    <ProjectReference Include="..\..\tests\ShiftScanner.Samples\ShiftScanner.Samples.csproj" />
+    <ProjectReference Include="..\ShiftScanner.Desktop\ShiftScanner.Desktop.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

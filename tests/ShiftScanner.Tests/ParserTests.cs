@@ -1,0 +1,347 @@
+using ShiftScanner.Core.Model;
+using ShiftScanner.Core.Parsing;
+using ShiftScanner.Core.Profile;
+using ShiftScanner.Samples;
+
+namespace ShiftScanner.Tests;
+
+/// <summary>Parser tests on cell text alone — no photos needed.</summary>
+public class ParserTests
+{
+    private static readonly UserProfile Profile = SampleProfile.Create();
+    private static WeekParser Parser => new(Profile);
+
+    public static TheoryData<string> WeekIds()
+    {
+        var d = new TheoryData<string>();
+        foreach (var w in ExpectedWeeks.All) d.Add(w.Id);
+        return d;
+    }
+
+    internal static void AssertMatches(ExpectedWeek expected, WeekResult result)
+    {
+        Assert.Equal(expected.Start, result.WeekStart);
+        for (var i = 0; i < 7; i++)
+        {
+            var e = expected.Days[i];
+            var a = result.Days[i];
+            var where = $"{expected.Id} {a.Date:ddd MMM d}";
+            Assert.True(e.Kind == a.Kind, $"{where}: expected {e.Kind}, got {a.Kind} (\"{a.RawText}\")");
+            Assert.Equal(expected.Start.AddDays(i), a.Date);
+            if (e.Kind == DayKind.Shift)
+            {
+                Assert.True(e.StartTime == a.Start, $"{where}: start {a.Start}");
+                Assert.True(e.EndTime == a.End, $"{where}: end {a.End}");
+                Assert.True(e.Role == a.PrintedRole, $"{where}: role {a.PrintedRole}");
+            }
+            if (e.Holiday is not null) Assert.True(e.Holiday == a.HolidayName, $"{where}: holiday {a.HolidayName}");
+        }
+        Assert.Equal(expected.NetHours, result.PrintedNetHours);
+        Assert.Equal(expected.NetHours, result.CalculatedNetHours);
+    }
+
+    [Theory, MemberData(nameof(WeekIds))]
+    public void Clean_reading_parses_to_expected_row(string id)
+    {
+        var w = ExpectedWeeks.ById(id);
+        var r = Parser.Parse(ExpectedWeeks.CleanReading(w));
+        AssertMatches(w, r);
+        // Only the green-highlight hint may raise a warning; nothing needs a decision.
+        Assert.All(r.Flags.Where(f => f.Severity != FlagSeverity.Info),
+            f => Assert.Equal(FlagCode.HighlightRoleMismatch, f.Code));
+        Assert.Equal(w.GreenHighlight.Length, r.Flags.Count(f => f.Code == FlagCode.HighlightRoleMismatch));
+    }
+
+    [Theory]
+    [InlineData("9:00am-6:00pm", 9, 0, 18, 0)]
+    [InlineData("9:OOam-6:0Opm", 9, 0, 18, 0)]          // letter O for zero
+    [InlineData("1:00pm - 9:30prn", 13, 0, 21, 30)]     // m read as rn
+    [InlineData("l0:00am-5:00pm", 10, 0, 17, 0)]        // l for 1
+    [InlineData("9.15am–6.15pm", 9, 15, 18, 15)]         // dots and en dash
+    [InlineData("2:00 pm-10:30 pm\nShift Leader", 14, 0, 22, 30)]
+    [InlineData("12:00am-11:59pm", 0, 0, 23, 59)]
+    [InlineData("8:3Oam-S:30pm", 8, 30, 17, 30)]         // S for 5
+    public void Time_ranges_tolerate_misreads(string text, int sh, int sm, int eh, int em)
+    {
+        var r = TimeRangeParser.TryParse(text);
+        Assert.NotNull(r);
+        Assert.Equal(new TimeOnly(sh, sm), r.Start);
+        Assert.Equal(new TimeOnly(eh, em), r.End);
+    }
+
+    [Theory]
+    [InlineData("Shift Leader")]
+    [InlineData("T")]
+    [InlineData("")]
+    [InlineData("25:00am-6:00pm")]
+    public void Non_ranges_are_rejected(string text) => Assert.Null(TimeRangeParser.TryParse(text));
+
+    [Theory]
+    [InlineData("Week Begin: October-11-26", 2026, 10, 11)]
+    [InlineData("Week Begin: 0ctober-1l-26", 2026, 10, 11)]
+    [InlineData("Employee Schedule  Week Begin:December-27-26", 2026, 12, 27)]
+    [InlineData("Week Begin: Januray-03-27", 2027, 1, 3)]
+    public void Week_begin_line_parses(string text, int y, int m, int d) =>
+        Assert.Equal(new DateOnly(y, m, d), HeaderParser.ParseWeekBegin(text));
+
+    [Theory]
+    [InlineData("Wed, 14/10", DayOfWeek.Wednesday, 14, 10)]
+    [InlineData("Fri, O1/O1", DayOfWeek.Friday, 1, 1)]
+    [InlineData("5at, 02/01", DayOfWeek.Saturday, 2, 1)]
+    public void Day_headers_parse(string text, DayOfWeek dow, int d, int m)
+    {
+        var h = HeaderParser.ParseDayHeader(text);
+        Assert.NotNull(h);
+        Assert.Equal(dow, h.DayOfWeek);
+        Assert.Equal(d, h.Day);
+        Assert.Equal(m, h.Month);
+    }
+
+    [Fact]
+    public void Week_spanning_new_year_gives_each_day_its_year()
+    {
+        var r = Parser.Parse(ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week40")));
+        Assert.Equal(new DateOnly(2026, 12, 31), r.Days[4].Date);
+        Assert.Equal(new DateOnly(2027, 1, 1), r.Days[5].Date);
+        Assert.Equal(new DateOnly(2027, 1, 2), r.Days[6].Date);
+        Assert.DoesNotContain(r.Flags, f => f.Code == FlagCode.DateMismatch);
+    }
+
+    [Fact]
+    public void Magnet_over_a_date_cell_rebuilds_it_from_week_start()
+    {
+        var w = ExpectedWeeks.ById("week30");
+        var reading = ExpectedWeeks.CleanReading(w);
+        reading.DayHeaders[3] = null;               // hidden
+        reading.DayHeaders[4] = "Th";               // partly hidden, unreadable
+        var r = Parser.Parse(reading);
+        AssertMatches(w, r);
+        Assert.Equal(2, r.Flags.Count(f => f.Code == FlagCode.DateRebuilt));
+        Assert.False(r.NeedsReview);
+    }
+
+    [Fact]
+    public void Magnet_over_week_begin_line_rebuilds_from_headers()
+    {
+        var w = ExpectedWeeks.ById("week40");
+        var reading = ExpectedWeeks.CleanReading(w) with { WeekBeginText = "Week Beg" };
+        var r = Parser.Parse(reading, referenceDate: new DateOnly(2026, 12, 23));
+        AssertMatches(w, r);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.HeaderUnreadable);
+    }
+
+    [Fact]
+    public void Header_disagreeing_with_week_start_is_flagged()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29"));
+        reading.DayHeaders[2] = "Tue, 14/10";       // should be 13/10
+        var r = Parser.Parse(reading);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.DateMismatch && f.DayIndex == 2);
+        Assert.True(r.NeedsReview);
+    }
+
+    [Fact]
+    public void Net_hours_mismatch_flags_the_week()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29")) with { NetHoursCell = new("40.00") };
+        var r = Parser.Parse(reading);
+        var f = Assert.Single(r.Flags, f => f.Code == FlagCode.NetHoursMismatch);
+        Assert.Null(f.DayIndex);
+        Assert.True(r.NeedsReview);
+    }
+
+    [Theory]
+    [InlineData("32.0O", 32.00)]
+    [InlineData("38,5O", 38.50)]
+    [InlineData("4O.00", 40.00)]
+    [InlineData("40", 40)]
+    public void Net_hours_tolerate_misreads(string text, double expected) =>
+        Assert.Equal((decimal)expected, WeekParser.ParseHours(text));
+
+    [Theory]
+    [InlineData(9.0, 8.0)]
+    [InlineData(8.5, 8.0)]
+    [InlineData(7.0, 6.5)]
+    public void Break_rule_matches_brief(double length, double paid) =>
+        Assert.Equal((decimal)paid, BreakRule.Default.PaidHours(length));
+
+    [Fact]
+    public void Strike_through_asks_keep_or_drop()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        reading.Cells[2] = reading.Cells[2] with { Hints = reading.Cells[2].Hints with { StrikeThrough = true } };
+        var r = Parser.Parse(reading);
+        Assert.Equal(DayKind.Unresolved, r.Days[2].Kind);
+        Assert.Equal(new TimeOnly(13, 0), r.Days[2].Start);   // kept for the keep/drop question
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.StrikeThrough && f.DayIndex == 2);
+        // Net hours: printed 40 vs 32 resolved, with a hint that the struck shift would make it match.
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.NetHoursMismatch && f.Message.Contains("would match"));
+    }
+
+    [Fact]
+    public void Handwritten_time_in_empty_cell_is_never_auto_accepted()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29"));
+        reading.Cells[1] = new CellReading("10-4pm 10:00am-4:00pm", 0.55) { Hints = new() { HasInk = true, Handwritten = true } };
+        var r = Parser.Parse(reading);
+        Assert.Equal(DayKind.Unresolved, r.Days[1].Kind);
+        Assert.Equal(new TimeOnly(10, 0), r.Days[1].Start);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.HandwrittenTime && f.DayIndex == 1);
+    }
+
+    [Fact]
+    public void Green_highlight_never_changes_printed_role()
+    {
+        var w = ExpectedWeeks.ById("week35");
+        var r = Parser.Parse(ExpectedWeeks.CleanReading(w));
+        Assert.Equal("CSR", r.Days[1].RoleLabel);
+        Assert.Equal(DayKind.Shift, r.Days[1].Kind);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.HighlightRoleMismatch && f.DayIndex == 1);
+    }
+
+    [Fact]
+    public void Note_outside_grid_is_shown_but_changes_nothing()
+    {
+        var w = ExpectedWeeks.ById("week39");
+        var reading = ExpectedWeeks.CleanReading(w);
+        reading.OutsideNotes[4] = "Store hours 9-5";
+        var r = Parser.Parse(reading);
+        AssertMatches(w, r);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.NoteOutsideGrid && f.DayIndex == 4);
+        Assert.Contains("Store hours 9-5", r.Days[4].Notes);
+    }
+
+    [Fact]
+    public void Low_confidence_field_is_flagged()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        reading.Cells[3] = reading.Cells[3] with { Confidence = 0.4 };
+        var r = Parser.Parse(reading);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.LowConfidence && f.DayIndex == 3);
+    }
+
+    [Fact]
+    public void Cut_off_cell_is_reported()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        reading.Cells[6] = reading.Cells[6] with { Hints = reading.Cells[6].Hints with { CutOff = true } };
+        var r = Parser.Parse(reading);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.CutOff && f.DayIndex == 6);
+    }
+
+    [Fact]
+    public void End_before_start_is_flagged()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        reading.Cells[2] = new CellReading("9:30pm-1:00pm\nShift Leader") { Hints = new() { HasInk = true } };
+        var r = Parser.Parse(reading);
+        Assert.Equal(DayKind.Unresolved, r.Days[2].Kind);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.InvalidTimeRange);
+    }
+
+    [Fact]
+    public void Unreadable_ink_is_flagged_not_guessed()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29"));
+        reading.Cells[2] = new CellReading("", 0.2) { Hints = new() { HasInk = true, Handwritten = true } };
+        var r = Parser.Parse(reading);
+        Assert.Equal(DayKind.Unresolved, r.Days[2].Kind);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.UnrecognizedMark && f.DayIndex == 2);
+    }
+
+    [Fact]
+    public void Wrapped_and_misread_role_still_matches()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29"));
+        reading.Cells[3] = new CellReading("9:00am-6:00pm\nO60 - Customer Servlce\nRepresentatlve") { Hints = new() { HasInk = true } };
+        var r = Parser.Parse(reading);
+        Assert.Equal("CSR", r.Days[3].RoleLabel);
+    }
+
+    [Fact]
+    public void Daylight_saving_is_applied_per_date()
+    {
+        var tz = Profile.TimeZone;
+        var fri = ShiftTimes.ToInstant(new DateOnly(2026, 10, 30), new TimeOnly(9, 0), tz);   // EDT
+        var mon = ShiftTimes.ToInstant(new DateOnly(2026, 11, 2), new TimeOnly(9, 0), tz);    // EST, after Nov 1
+        Assert.Equal(TimeSpan.FromHours(-4), fri.Offset);
+        Assert.Equal(TimeSpan.FromHours(-5), mon.Offset);
+        Assert.Equal(9, mon.Hour);
+    }
+
+    [Fact]
+    public void Event_title_uses_profile_pattern_and_holiday_tag()
+    {
+        Assert.Equal("Corner Market Shift – CSR", Profile.EventTitle("060 - Customer Service Representative", null));
+        Assert.Equal("Corner Market Shift – Shift Leader [Remembrance Day]", Profile.EventTitle("Shift Leader", "Remembrance Day"));
+    }
+
+    [Fact]
+    public void Profile_round_trips_through_json()
+    {
+        var back = UserProfile.FromJson(Profile.ToJson());
+        Assert.Equal(Profile.PrintedName, back.PrintedName);
+        Assert.Equal(Profile.Reminders, back.Reminders);
+        Assert.Equal(8.0m, back.BreakRule.PaidHours(9));
+        Assert.Equal("CSR", back.LabelFor("060 - Customer Service Representative"));
+    }
+}
+
+public class TimeRepairTests
+{
+    [Fact]
+    public void Dash_fragment_before_end_hour_is_repaired_and_marked()
+    {
+        var r = TimeRangeParser.TryParse("9:00am-—86:00pm");
+        Assert.NotNull(r);
+        Assert.Equal(new TimeOnly(18, 0), r.End);
+        Assert.True(r.Repaired);
+    }
+
+    [Fact]
+    public void Repaired_time_raises_a_flag()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        reading.Cells[2] = new CellReading("1:00pm-—89:30pm\nShift Leader") { Hints = new() { HasInk = true } };
+        var r = new WeekParser(SampleProfile.Create()).Parse(reading);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.LowConfidence && f.DayIndex == 2);
+    }
+
+    [Fact]
+    public void Second_read_disagreeing_is_flagged()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        reading.Cells[2] = reading.Cells[2] with { AltText = "1:00pm-8:30pm\nShift Leader" };
+        var r = new WeekParser(SampleProfile.Create()).Parse(reading);
+        Assert.Equal(DayKind.Unresolved, r.Days[2].Kind);
+        Assert.Contains(r.Flags, f => f.Code == FlagCode.ReadsDisagree && f.DayIndex == 2);
+    }
+
+    [Fact]
+    public void Handwritten_slash_mark_reads_as_na()
+    {
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29"));
+        reading.Cells[2] = new CellReading("7/4") { Hints = new() { HasInk = true, Handwritten = true } };
+        var r = new WeekParser(SampleProfile.Create()).Parse(reading);
+        Assert.Equal(DayKind.Off, r.Days[2].Kind);
+    }
+}
+
+public class NameMatcherTests
+{
+    [Theory]
+    [InlineData("Jordan Lee", "Lee, Jordan [CAS,THECL]")]
+    [InlineData("Lee, Jordan", "Lee, Jordan [CAS,THECL]")]
+    [InlineData("Sam Carter", "Carter, Sam Morgan [PERM,FT,SL,KEYS]")]
+    [InlineData("Carter, Sam Morgan", "Carter, Sam Morgan\n[PERM,FT,SL,KEYS]")]
+    [InlineData("Jordan Lee", "Lce, Jordan |CAS,THECL]")]   // OCR misread of the surname
+    public void Matches_in_any_word_order(string entered, string printed) =>
+        Assert.True(NameMatcher.Score(entered, printed) >= NameMatcher.Threshold);
+
+    [Theory]
+    [InlineData("Jordan Lee", "Patel, Priya [PERM,FT,KEYS]")]
+    [InlineData("Sam Carter", "Carter, Mary [CAS]")]                // same surname, different person
+    [InlineData("Sam Rivera", "Nguyen, Alex [CAS,SL]")]
+    public void Rejects_other_people(string entered, string printed) =>
+        Assert.True(NameMatcher.Score(entered, printed) < NameMatcher.Threshold);
+}

@@ -1,0 +1,13 @@
+# Third-party components
+
+The repository and the Android app include or link these components. Each stays under its own licence.
+
+| Component | Where | Licence |
+| --- | --- | --- |
+| Tesseract OCR English model (`tessdata_best`) | `tessdata/eng.traineddata`, bundled in the app | Apache 2.0 |
+| Tesseract OCR and Leptonica | Windows: `Tesseract` NuGet package; Android: `TesseractOcrMaui` | Apache 2.0 / BSD 2-clause |
+| OpenCV 4.14 | built into `native/android/arm64-v8a/libOpenCvSharpExtern.so` | Apache 2.0 |
+| OpenCvSharp | NuGet package and the wrapper sources compiled into the same `.so` | Apache 2.0 |
+| .NET and .NET MAUI | runtime and UI framework in the app | MIT |
+
+How the Android native library was built is in `native/android/README.md`.

@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>ShiftScanner.App</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <ApplicationTitle>Shift Scanner</ApplicationTitle>
+    <ApplicationId>com.shiftschedulescanner.app</ApplicationId>
+    <ApplicationDisplayVersion>0.1.2</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+
+    <!-- Phones are arm64. The Android Tesseract package only ships ARM code; x86_64 emulators run
+         this APK through Android's built-in ARM translation. -->
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <!-- OpenCvSharp and the core library use reflection-free P/Invoke, but keep trimming conservative. -->
+    <TrimMode>partial</TrimMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#2E5E4E" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#2E5E4E" BaseSize="160,160" />
+    <!-- Tesseract English model; copied to app storage on first run. -->
+    <MauiAsset Include="..\..\tessdata\eng.traineddata" LogicalName="eng.traineddata" />
+    <!-- OpenCvSharp native code for Android, built from source (see native/android/README.md). -->
+    <AndroidNativeLibrary Include="..\..\native\android\arm64-v8a\libOpenCvSharpExtern.so" Abi="arm64-v8a" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="TesseractOcrMaui" Version="1.5.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ShiftScanner.Core\ShiftScanner.Core.csproj" />
+  </ItemGroup>
+
+</Project>

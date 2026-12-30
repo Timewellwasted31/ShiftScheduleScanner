@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ShiftScanner.Cli/ShiftScanner.Cli.csproj" />
+    <Project Path="src/ShiftScanner.Core/ShiftScanner.Core.csproj" />
+    <Project Path="src/ShiftScanner.Desktop/ShiftScanner.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ShiftScanner.Samples/ShiftScanner.Samples.csproj" />
+    <Project Path="tests/ShiftScanner.Tests/ShiftScanner.Tests.csproj" />
+  </Folder>
+</Solution>
