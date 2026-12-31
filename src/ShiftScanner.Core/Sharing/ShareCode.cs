@@ -98,22 +98,12 @@ public static class ShiftMessage
         return best.Row is not null && best.Score >= NameMatcher.Threshold ? best.Row : null;
     }
 
-    public static string Compose(DateOnly weekStart, CoworkerRow row)
-    {
-        var lines = new List<string> { $"Your shifts for the week of {Day(weekStart, "MMM d")}:" };
-        var any = false;
-        for (var d = 0; d < 7; d++)
-        {
-            var day = row.Days[d];
-            var date = Day(weekStart.AddDays(d), "ddd MMM d");
-            if (day.IsShift) { lines.Add($"{date}: {Clock(day.Start!.Value)} - {Clock(day.End!.Value)}"); any = true; }
-            else if (day.Unread) { lines.Add($"{date}: couldn't be read, check the schedule"); any = true; }
-        }
-        if (!any) lines.Add("No shifts are printed for you this week.");
-        lines.Add("Read from a photo of the posted schedule by Shift Scanner. The posted schedule is the one that counts.");
-        return string.Join("\n", lines);
-    }
+    /// <summary>
+    /// One short text: a plain sentence for the person, then the week as a compact code that their
+    /// Shift Scanner picks up by itself.
+    /// </summary>
+    public static string Compose(DateOnly weekStart, CoworkerRow row) =>
+        $"Here are your shifts for the week of {Day(weekStart, "MMM d")}. Open Shift Scanner to see them. {ShiftPacket.Encode(weekStart, row.Days)}";
 
     private static string Day(DateOnly d, string format) => d.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
-    private static string Clock(TimeOnly t) => t.ToString(t.Minute == 0 ? "h tt" : "h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
 }

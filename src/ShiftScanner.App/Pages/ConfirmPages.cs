@@ -49,7 +49,9 @@ public sealed class WeekPage : ContentPage
 
         var flags = week.Flags.Where(f => f.Severity != FlagSeverity.Info).ToList();
         var flagStack = new VerticalStackLayout { Spacing = 6, Children = { Heading(flags.Count == 0 ? "Everything checks out" : "Needs a look") } };
-        if (flags.Count == 0) flagStack.Children.Add(Small("The printed total matches the shifts I read.", Text));
+        if (flags.Count == 0) flagStack.Children.Add(Small(saved?.ReceivedByText == true
+            ? "Sent by text from a coworker's photo of the schedule. The posted schedule is the one that counts."
+            : "The printed total matches the shifts I read.", Text));
         foreach (var f in flags.Take(8))
             flagStack.Children.Add(Small("•  " + (f.DayIndex is { } i && i < week.Days.Count ? $"{week.Days[i].Date:ddd}: " : "") + f.Message, Text));
 
@@ -237,8 +239,18 @@ public sealed class HomePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        AppState.WeeksChanged += OnWeeksChanged;
         Fill();
     }
+
+    protected override void OnDisappearing()
+    {
+        AppState.WeeksChanged -= OnWeeksChanged;
+        base.OnDisappearing();
+    }
+
+    /// <summary>A week arrived by text while this screen was open.</summary>
+    private void OnWeeksChanged() => MainThread.BeginInvokeOnMainThread(Fill);
 
     private void Fill()
     {
@@ -325,7 +337,7 @@ public sealed class HomePage : ContentPage
                 Children =
                 {
                     new Label { Text = $"Week of {w.Week.WeekStart:MMM d, yyyy}", FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Text },
-                    Small($"{w.ShiftCount} shift(s) · {w.Week.CalculatedNetHours:0.##} h · scanned {w.ScannedAt:MMM d}"),
+                    Small($"{w.ShiftCount} shift(s) · {w.Week.CalculatedNetHours:0.##} h · {(w.ReceivedByText ? "by text" : "scanned")} {w.ScannedAt:MMM d}"),
                 },
             }, 0, 0);
             row.Add(new Border

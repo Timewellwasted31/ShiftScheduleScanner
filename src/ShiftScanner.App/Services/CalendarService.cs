@@ -5,6 +5,12 @@ using ShiftScanner.Core.Storage;
 
 namespace ShiftScanner.App.Services;
 
+/// <summary>Permission to be handed incoming texts as they arrive (not to read stored ones, and not to send).</summary>
+public sealed class ReceiveSmsPermission : Permissions.BasePlatformPermission
+{
+    public override (string androidPermission, bool isRuntime)[] RequiredPermissions => [(Android.Manifest.Permission.ReceiveSms, true)];
+}
+
 /// <summary>A calendar on this phone that the app may write to.</summary>
 public sealed record PhoneCalendar(string Id, string Name, string Account, string AccountType)
 {

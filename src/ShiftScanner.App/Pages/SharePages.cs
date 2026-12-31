@@ -37,12 +37,41 @@ public sealed class MyCodePage : ContentPage
             code.IsVisible = under.IsVisible = true;
         }
 
+        // Picking the texts up automatically needs the phone's "receive SMS" permission.
+        var pickup = Card(new VerticalStackLayout());
+        async Task ShowPickup()
+        {
+            var allowed = await Permissions.CheckStatusAsync<ReceiveSmsPermission>() == PermissionStatus.Granted;
+            var stack = new VerticalStackLayout
+            {
+                Spacing = 6,
+                Children =
+                {
+                    Heading(allowed ? "✓ Shift texts are picked up automatically" : "Pick the texts up automatically"),
+                    Small(allowed ? "When a coworker's text with your shifts arrives, the week appears on your home screen. Other texts are ignored."
+                        : "Allow the app to receive texts, and a coworker's text with your shifts puts the week straight onto your home screen. Only texts carrying the app's code are used; every other text is ignored and nothing is kept from it.", Text),
+                },
+            };
+            if (!allowed)
+                stack.Children.Add(SecondaryButton("Allow", async () =>
+                {
+                    if (await Permissions.RequestAsync<ReceiveSmsPermission>() != PermissionStatus.Granted)
+                        await DisplayAlert("Text messages", "Receiving texts wasn't allowed. You can turn it on in the phone's Settings › Apps › Shift Scanner › Permissions › SMS.", "OK");
+                    await ShowPickup();
+                }));
+            pickup.Content = stack;
+            pickup.BackgroundColor = allowed ? OkSoft : CardColor;
+            pickup.Stroke = allowed ? OkSoft : Divider;
+        }
+        _ = ShowPickup();
+
         Ui.Page(this, Stack(
                 Small("PROFILE", Primary),
                 Title("Get your shifts by text"),
                 Body("A coworker who has this app photographs this code once. After that, each time they scan the schedule, their app offers to text you your shifts.", Muted),
                 new VerticalStackLayout { Spacing = 6, Children = { Body("Your mobile number", size: 14), phoneBox, problem } },
-                Card(new VerticalStackLayout { Spacing = 10, Children = { code, under, Small("The code holds only your name as printed on the schedule and this number. It is shown here and nowhere else; nothing is sent by this phone.") } })),
+                Card(new VerticalStackLayout { Spacing = 10, Children = { code, under, Small("The code holds only your name as printed on the schedule and this number. It is shown here and nowhere else; nothing is sent by this phone.") } }),
+                pickup),
             PrimaryButton("Show my code", () => { Show(); return Task.CompletedTask; }),
             SecondaryButton("Back", () => Navigation.PopAsync()));
         phone.Completed += (_, _) => Show();

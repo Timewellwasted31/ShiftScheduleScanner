@@ -43,6 +43,15 @@ switch (args[0])
         if (args.Length > 1) File.WriteAllText(args[1], json); else Console.WriteLine(json);
         return 0;
     }
+    case "packet":   // testing: the text for a week — packet 2027-01-10 09:00-17:00 - ? 13:00-21:00 - - -
+    {
+        if (args.Length < 9) { Console.Error.WriteLine("packet needs a week start and seven days (HH:mm-HH:mm, - or ?)"); return 2; }
+        var days = args[2..9].Select(a => a == "?" ? ShiftScanner.Core.Storage.CoworkerDay.Unreadable
+            : a == "-" ? ShiftScanner.Core.Storage.CoworkerDay.None
+            : new ShiftScanner.Core.Storage.CoworkerDay(TimeOnly.Parse(a.Split('-')[0]), TimeOnly.Parse(a.Split('-')[1]))).ToArray();
+        Console.WriteLine(ShiftScanner.Core.Sharing.ShiftMessage.Compose(DateOnly.Parse(args[1]), new ShiftScanner.Core.Storage.CoworkerRow("x", days)));
+        return 0;
+    }
     case "qr":   // testing: write a share code picture — qr "Last, First" 5551234567 out.png
     {
         if (args.Length < 4) { Console.Error.WriteLine("qr needs a name, a phone number and an output file"); return 2; }

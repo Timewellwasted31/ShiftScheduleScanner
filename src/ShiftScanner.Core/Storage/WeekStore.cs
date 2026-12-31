@@ -21,6 +21,9 @@ public sealed class SavedWeek
     /// </summary>
     public List<string> TextReadyFor { get; set; } = new();
 
+    /// <summary>True when this week arrived by text from a coworker's scan instead of the user's own photo.</summary>
+    public bool ReceivedByText { get; set; }
+
     [JsonIgnore] public int ShiftCount => Week.Days.Count(d => d.Kind == DayKind.Shift);
     [JsonIgnore] public bool InCalendar => AddedToCalendarAt is not null;
 }
@@ -57,6 +60,19 @@ public sealed class WeekStore(string folder)
             // A changed reading is not "in the calendar" until the user adds it again.
             AddedToCalendarAt = earlier is not null && SameShifts(earlier.Week, week) ? earlier.AddedToCalendarAt : null,
         };
+        Save(saved);
+        return saved;
+    }
+
+    /// <summary>
+    /// Stores a week that arrived by text. The user's own scan of the same week is never replaced by a
+    /// text (returns null); a newer text replaces an older one and keeps its calendar links.
+    /// </summary>
+    public SavedWeek? SaveReceived(WeekResult week, DateTime receivedAt)
+    {
+        if (Load(week.WeekStart) is { ReceivedByText: false }) return null;
+        var saved = Save(week, receivedAt);
+        saved.ReceivedByText = true;
         Save(saved);
         return saved;
     }

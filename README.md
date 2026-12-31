@@ -79,11 +79,16 @@ held back. Scanning a week again replaces the events the app added for it and to
 printed name and mobile number. A coworker with the app photographs it once; the code is read on the
 device (ZXing.Net). After each scan, that coworker's week screen offers "Text <name> their shifts", which
 opens the phone's own texting app with the message filled in; the user presses send. The app has no
-SMS permission and sends nothing itself. A followed person's row is read twice, like the user's own,
+permission to send texts and sends nothing itself. The message is one short text: a plain sentence and
+the week packed into a 34-character code (`ShiftPacket`: week start, seven start/end pairs, a check
+byte; times only). On the receiving phone, if the user allowed "receive SMS" on the Show my code screen,
+`ShiftTextReceiver` picks up a text carrying that code and stores the week (marked "by text"); every
+other text is ignored. A text never replaces the user's own scan of the same week, and an unreadable
+day arrives as "needs a look". A followed person's row is read twice, like the user's own,
 and a day that is flagged is sent as "couldn't be read". A week scanned before the person was added
 must be scanned again before it can be texted.
 
-The app itself never goes online: the manifest has no internet permission, only camera and calendar.
+The app itself never goes online: the manifest has no internet permission, only camera, calendar and receive-SMS.
 If the chosen calendar belongs to an online account, the phone's own account sync carries the events there.
 
 Build (uses a user-local .NET SDK with the `maui-android` workload, Android SDK and JDK 17+):

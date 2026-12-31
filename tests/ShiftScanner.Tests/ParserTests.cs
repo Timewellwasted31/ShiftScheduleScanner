@@ -600,11 +600,39 @@ public class ShareCodeTests
         Assert.Null(ShiftMessage.RowFor(new Follower("Nobody, Else", "5550102030"), rows));
 
         var text = ShiftMessage.Compose(new DateOnly(2027, 1, 3), row);
-        Assert.Contains("week of Jan 3", text);
-        Assert.Contains("Mon Jan 4: 9:30 AM - 2:30 PM", text);
-        Assert.Contains("Wed Jan 6: couldn't be read", text);
-        Assert.Contains("Fri Jan 8: 1 PM - 9 PM", text);
-        Assert.DoesNotContain("Sun Jan 3", text);
-        Assert.Contains("No shifts are printed", ShiftMessage.Compose(new DateOnly(2027, 1, 3), rows[0]));
+        Assert.StartsWith("Here are your shifts for the week of Jan 3.", text);
+        Assert.True(text.Length <= 160, $"{text.Length} characters: more than one text message");
+        Assert.DoesNotContain("9:30", text);
+
+        // The other phone gets the same week back out of the text.
+        var (start, got) = ShiftPacket.TryDecode(text)!.Value;
+        Assert.Equal(new DateOnly(2027, 1, 3), start);
+        Assert.Equal(days, got);
+        Assert.Null(ShiftPacket.TryDecode("See you Monday at 9"));
+        var code = text[text.IndexOf("SS1:")..];
+        Assert.Null(ShiftPacket.TryDecode(code[..10] + (code[10] == 'A' ? 'B' : 'A') + code[11..]));   // one wrong character
+        Assert.Null(ShiftPacket.TryDecode(code[..^1]));
+
+        var profile = SampleProfile.Create();
+        var week = ShiftPacket.ToWeek(start, got, profile, "+15550102030");
+        Assert.Equal(DayKind.Shift, week.Days[1].Kind);
+        Assert.Equal(new TimeOnly(14, 30), week.Days[1].End);
+        Assert.Equal(DayKind.Unresolved, week.Days[3].Kind);
+        Assert.Contains(week.Flags, f => f.DayIndex == 3 && f.Severity == FlagSeverity.NeedsDecision);
+        Assert.Equal(DayKind.Off, week.Days[0].Kind);
+        Assert.Equal(profile.BreakRule.PaidHours(5) + profile.BreakRule.PaidHours(8), week.CalculatedNetHours);
+
+        // A text never replaces the user's own scan of that week; it does replace an earlier text.
+        var dir = Path.Combine(Path.GetTempPath(), "sss_recv_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new WeekStore(dir);
+            Assert.True(store.SaveReceived(week, DateTime.Now)!.ReceivedByText);
+            Assert.NotNull(store.SaveReceived(week, DateTime.Now));
+            store.Save(week, DateTime.Now);   // the user's own scan
+            Assert.Null(store.SaveReceived(week, DateTime.Now));
+            Assert.False(store.Load(start)!.ReceivedByText);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 }

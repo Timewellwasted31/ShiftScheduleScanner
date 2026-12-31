@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Fully on-device: no INTERNET permission. Camera to photograph the schedule; calendar to add the shifts. -->
+  <!-- Fully on-device: no INTERNET permission and no permission to send texts. Camera to photograph the schedule; calendar to add the shifts. -->
   <uses-permission android:name="android.permission.CAMERA" />
   <!-- To add the user's shifts to a calendar on the phone. Asked for only when they connect one. -->
   <uses-permission android:name="android.permission.READ_CALENDAR" />
   <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+  <!-- To pick up a text from a coworker's Shift Scanner that carries the user's week. Asked for only on the
+       "Show my code" screen. Texts without the app's code are ignored. -->
+  <uses-permission android:name="android.permission.RECEIVE_SMS" />
+  <uses-feature android:name="android.hardware.telephony" android:required="false" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <queries>
     <intent>

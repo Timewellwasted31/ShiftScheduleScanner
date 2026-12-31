@@ -52,6 +52,10 @@ public sealed class AppState
     public SetupProposal? Proposal { get; set; }
     public SetupAnalyzer? Analyzer { get; set; }
 
+    /// <summary>Raised (on any thread) when a week arrives by text, so an open home screen can show it.</summary>
+    public static event Action? WeeksChanged;
+    public static void RaiseWeeksChanged() => WeeksChanged?.Invoke();
+
     private IOcrEngine? _ocr;
     private readonly SemaphoreSlim _ocrLock = new(1, 1);
 
