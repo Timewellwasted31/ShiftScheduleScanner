@@ -14,8 +14,31 @@ public sealed class AppState
     public AppConfig Config { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "config"));
     /// <summary>Weeks scanned so far (the user's own row only), kept in the app's private folder.</summary>
     public WeekStore Weeks { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "weeks"));
+    /// <summary>Coworkers' shift times from the scanned schedules, when the profile asks for them.</summary>
+    public CoworkerStore Coworkers { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "coworkers.bin"));
     public UserProfile? Profile { get; set; }
     public ScheduleTemplate? Template { get; set; }
+
+    /// <summary>The other rows of the last scan being read after the user's own week is already on screen.</summary>
+    public Task CoworkerTask { get; private set; } = Task.CompletedTask;
+    public DateOnly? CoworkerWeekBeingRead { get; private set; }
+
+    /// <summary>Reads and stores the coworkers' rows of a finished scan in the background.</summary>
+    public void StartCoworkerRead(ShiftScanner.Core.Scanning.ScheduleScanner scanner, ShiftScanner.Core.Scanning.ScanResult scan)
+    {
+        var week = scan.Week.WeekStart;
+        CoworkerWeekBeingRead = week;
+        CoworkerTask = Task.Run(() =>
+        {
+            try
+            {
+                var rows = scanner.ReadCoworkers(scan);
+                if (Profile?.KeepCoworkerShifts == true) Coworkers.Save(week, rows);
+            }
+            catch (Exception) { /* the user's own week is already saved; coworkers are optional */ }
+            finally { CoworkerWeekBeingRead = null; }
+        });
+    }
 
     // Setup in progress
     public string? PhotoPath { get; set; }
@@ -65,7 +88,7 @@ public sealed class AppState
         await using (var src = await file.OpenReadAsync())
         await using (var dst = File.Create(path))
             await src.CopyToAsync(dst);
-        Photo?.Dispose();
+        if (CoworkerTask.IsCompleted) Photo?.Dispose();   // a background read may still be using the last photo
         Photo = Cv2.ImRead(path, ImreadModes.Color);
         PhotoPath = path;
         return !Photo.Empty();

@@ -472,3 +472,87 @@ public class HistoryAndCalendarTests
         Assert.Equal([week.Days[shiftIndex].Date], CalendarPlanner.HeldBack(unsure));
     }
 }
+
+public class CoworkerStoreTests
+{
+    private static CoworkerRow Row(string name, params (int Day, string Start, string End)[] shifts)
+    {
+        var days = new CoworkerDay[7];
+        foreach (var (d, s, e) in shifts) days[d] = new CoworkerDay(TimeOnly.Parse(s), TimeOnly.Parse(e));
+        return new CoworkerRow(name, days);
+    }
+
+    [Fact]
+    public void Weeks_come_back_as_stored_and_the_file_stays_small()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "sss-cw-" + Guid.NewGuid().ToString("N"), "coworkers.bin");
+        try
+        {
+            var store = new CoworkerStore(path);
+            var rows = Enumerable.Range(0, 30).Select(i => Row($"Employee, Sample {i:00}", (i % 7, "09:00", "17:30"), ((i + 2) % 7, "13:05", "21:00"))).ToList();
+            rows[3].Days[5] = CoworkerDay.Unreadable;
+            var first = new DateOnly(2027, 1, 3);
+            for (var w = 0; w < 52; w++) store.Save(first.AddDays(7 * w), rows);
+
+            var again = new CoworkerStore(path);
+            Assert.Equal(52, again.Weeks().Count);
+            var back = again.Load(first.AddDays(7 * 20));
+            Assert.Equal(30, back.Count);
+            for (var i = 0; i < 30; i++)
+            {
+                Assert.Equal(rows[i].Name, back[i].Name);
+                Assert.Equal(rows[i].Days, back[i].Days);
+            }
+            Assert.True(back[3].Days[5].Unread);
+            Assert.Equal(new TimeOnly(13, 5), back[0].Days[2].Start);
+            // A year of thirty people: each name once, 22 bytes per person per week.
+            Assert.InRange(again.SizeBytes, 1, 40_000);
+
+            again.Save(first, [Row("Employee, Sample 00", (1, "10:00", "18:00"))]);   // a re-scan replaces the week
+            Assert.Single(new CoworkerStore(path).Load(first));
+            again.Clear();
+            Assert.False(File.Exists(path));
+            Assert.Empty(new CoworkerStore(path).Weeks());
+        }
+        finally { if (Directory.Exists(Path.GetDirectoryName(path))) Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+}
+
+public class NextShiftTests
+{
+    private static readonly UserProfile Profile = SampleProfile.Create();
+
+    private static WeekResult Week(DateOnly start, params (int Day, string Start, string End)[] shifts) => new()
+    {
+        WeekStart = start,
+        Days = Enumerable.Range(0, 7).Select(i => shifts.FirstOrDefault(s => s.Day == i) is { Start: not null } s
+            ? new DayResult { Date = start.AddDays(i), Kind = DayKind.Shift, Start = TimeOnly.Parse(s.Start), End = TimeOnly.Parse(s.End) }
+            : new DayResult { Date = start.AddDays(i), Kind = DayKind.Off }).ToList(),
+    };
+
+    private static DateTimeOffset At(int day, int hour, int minute = 0) =>
+        ShiftTimes.ToInstant(new DateOnly(2027, 1, day), new TimeOnly(hour, minute), Profile.TimeZone);
+
+    [Fact]
+    public void The_next_shift_is_the_one_on_now_or_the_next_to_start()
+    {
+        var weeks = new[] { Week(new DateOnly(2027, 1, 10), (1, "09:00", "17:00")), Week(new DateOnly(2027, 1, 3), (1, "09:00", "18:00"), (3, "13:00", "21:00")) };
+
+        var before = NextShift.Find(weeks, Profile, At(3, 20))!;
+        Assert.Equal(new DateOnly(2027, 1, 4), before.Day.Date);
+        Assert.Equal("Tomorrow", NextShift.When(before, At(3, 20)));
+        Assert.Equal("In 2 h", NextShift.When(before, At(4, 7)));
+        Assert.Equal("In 20 min", NextShift.When(before, At(4, 8, 40)));
+
+        var during = NextShift.Find(weeks, Profile, At(4, 12))!;
+        Assert.Equal(new DateOnly(2027, 1, 4), during.Day.Date);
+        Assert.Equal("On now", NextShift.When(during, At(4, 12)));
+
+        var after = NextShift.Find(weeks, Profile, At(4, 18))!;
+        Assert.Equal(new DateOnly(2027, 1, 6), after.Day.Date);
+        Assert.Equal("In 2 days", NextShift.When(after, At(4, 18)));
+
+        Assert.Equal(new DateOnly(2027, 1, 11), NextShift.Find(weeks, Profile, At(7, 0))!.Day.Date);
+        Assert.Null(NextShift.Find(weeks, Profile, At(11, 17)));
+    }
+}

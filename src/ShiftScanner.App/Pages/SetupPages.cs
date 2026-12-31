@@ -31,7 +31,7 @@ public sealed class WelcomePage : ContentPage
                 Title("Shift Scanner"),
                 Body("Photograph the schedule posted at work. Get your shifts, ready for your calendar.", Muted, 17),
                 new BoxView { HeightRequest = 6, Color = Colors.Transparent },
-                Point("👤", "Only your row", "It finds your name and reads your shifts. Coworkers' hours are never saved."),
+                Point("👤", "Your row first", "It finds your name and reads your shifts. Coworkers' shift times can be kept on this phone too; you can switch that off."),
                 Point("📵", "Works offline", "Reading happens on this phone. No account, no internet."),
                 Point("✅", "You confirm everything", "Nothing is saved until you've checked it.")),
             PrimaryButton("Set up", () => Navigation.PushAsync(new ProfilePage())));
@@ -133,6 +133,7 @@ public sealed class ReadingPage : ContentPage
         });
         try
         {
+            await s.CoworkerTask;   // the last photo's other rows finish first: the text reader does one thing at a time
             var ocr = await s.GetOcrAsync();
             if (_mode == Mode.Setup)
             {
@@ -149,6 +150,7 @@ public sealed class ReadingPage : ContentPage
                 cts.Cancel();
                 // A week that was read is kept in the history; a photo that couldn't be read is only shown.
                 var saved = result.Week.Days.Count == 7 ? s.Weeks.Save(result.Week, DateTime.Now) : null;
+                if (saved is not null && s.Profile!.KeepCoworkerShifts) s.StartCoworkerRead(scanner, result);
                 await Navigation.PushAsync(new WeekPage(result.Week, setup: false, saved));
             }
             Navigation.RemovePage(this);

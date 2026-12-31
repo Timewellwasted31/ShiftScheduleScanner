@@ -18,15 +18,21 @@ public sealed class ScanResult
     public Grid? Grid { get; init; }
     public int? RowIndex { get; init; }
     public double NameMatchScore { get; init; }
+    /// <summary>What <see cref="ScheduleScanner.ReadCoworkers"/> needs to read the other rows; never stored.</summary>
+    internal ColumnLayout? Layout { get; init; }
+    internal double? PrintHeight { get; init; }
+    internal List<(int Row, string Text)> NameRows { get; init; } = new();
 }
 
 /// <summary>
-/// Photo → my row → <see cref="WeekResult"/>. Only my row's cells are kept; other rows are read
-/// only long enough to compare their name with the profile name, and nothing about them is stored.
+/// Photo → my row → <see cref="WeekResult"/>. A scan reads other rows only far enough to compare their
+/// name with the profile name. <see cref="ReadCoworkers"/> is the separate, optional step that reads the
+/// other rows' shift times.
 /// </summary>
 public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr, ScheduleTemplate? template = null)
 {
     private const double NameThreshold = 0.75;
+    private List<(int Row, string Text)> _nameRows = new();
 
     public ScanResult Scan(string photoPath, DateOnly? referenceDate = null)
     {
@@ -97,21 +103,8 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
                 continue;
             }
             headers[d] = layout.DayHeaderTexts[d];
-            using var cell = grid.Crop(page, band.Value, row.Value, 6);
-            crops.Add(cell.Clone());
-            cells[d] = ReadDayCell(cell, printHeight);
-            if (layout.DayEndBands[d] is { } endBand)
-            {
-                // Start and end in separate columns: read both and join them into one range.
-                using var endCell = grid.Crop(page, endBand, row.Value, 6);
-                var end = ReadDayCell(endCell, printHeight);
-                string First(string? t) => (t ?? "").Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0) ?? "";
-                var (a, b) = (First(cells[d].Text), First(end.Text));
-                var joined = a.Length > 0 && b.Length > 0 && a.Any(char.IsDigit) && b.Any(char.IsDigit) ? $"{a}-{b}" : (a + " " + b).Trim();
-                cells[d] = cells[d] with { Text = joined, AltText = null, Confidence = Math.Min(cells[d].Confidence, end.Confidence),
-                                           Hints = cells[d].Hints with { HasInk = cells[d].Hints.HasInk || end.Hints.HasInk,
-                                                                         DashesOnly = (cells[d].Hints.DashesOnly || !cells[d].Hints.HasInk) && (end.Hints.DashesOnly || !end.Hints.HasInk) } };
-            }
+            using (var cell = grid.Crop(page, band.Value, row.Value, 6)) crops.Add(cell.Clone());
+            cells[d] = ReadDay(page, grid, layout, d, row.Value, printHeight, secondRead: true);
             // A cell whose borders aren't all inside the photo may be missing information.
             if (!GridCompleteness.IsComplete(grid, hmask, vmask, band.Value, row.Value))
                 cells[d] = cells[d] with { Hints = cells[d].Hints with { CutOff = true } };
@@ -159,9 +152,66 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
         };
         var week = new WeekParser(profile, template).Parse(reading, referenceDate);
         week.Flags.InsertRange(0, imageFlags);
-        var result = new ScanResult { Week = week, Reading = reading, FlatPage = page, Grid = grid, RowIndex = row, NameMatchScore = score };
+        var result = new ScanResult
+        {
+            Week = week, Reading = reading, FlatPage = page, Grid = grid, RowIndex = row, NameMatchScore = score,
+            Layout = layout, PrintHeight = printHeight, NameRows = _nameRows,
+        };
         result.RowCrops.AddRange(crops);
         return result;
+    }
+
+    /// <summary>One day of one row: the cell, joined with its "End" cell where start and end have separate columns.</summary>
+    private CellReading ReadDay(Mat page, Grid grid, ColumnLayout layout, int d, int row, double? printHeight, bool secondRead)
+    {
+        using var cell = grid.Crop(page, layout.DayBands[d]!.Value, row, 6);
+        var reading = ReadDayCell(cell, printHeight, secondRead);
+        if (layout.DayEndBands[d] is not { } endBand) return reading;
+        // Start and end in separate columns: read both and join them into one range.
+        using var endCell = grid.Crop(page, endBand, row, 6);
+        var end = ReadDayCell(endCell, printHeight, secondRead);
+        string First(string? t) => (t ?? "").Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0) ?? "";
+        var (a, b) = (First(reading.Text), First(end.Text));
+        var joined = a.Length > 0 && b.Length > 0 && a.Any(char.IsDigit) && b.Any(char.IsDigit) ? $"{a}-{b}" : (a + " " + b).Trim();
+        return reading with { Text = joined, AltText = null, Confidence = Math.Min(reading.Confidence, end.Confidence),
+                              Hints = reading.Hints with { HasInk = reading.Hints.HasInk || end.Hints.HasInk,
+                                                           DashesOnly = (reading.Hints.DashesOnly || !reading.Hints.HasInk) && (end.Hints.DashesOnly || !end.Hints.HasInk) } };
+    }
+
+    /// <summary>
+    /// Reads the other rows' shift times from a finished scan: one read per printed cell, parsed with the
+    /// same rules as the user's row. A cell that holds something other than a clear shift or a no-shift
+    /// mark comes back as unreadable rather than guessed. Nothing is flagged or confirmed; these are for
+    /// reference only and never go to the calendar.
+    /// </summary>
+    public IReadOnlyList<Storage.CoworkerRow> ReadCoworkers(ScanResult scan, CancellationToken cancel = default)
+    {
+        var rows = new List<Storage.CoworkerRow>();
+        if (scan is not { FlatPage: { } page, Grid: { } grid, Layout: { } layout, RowIndex: { } mine } || scan.Week.Days.Count != 7) return rows;
+        var parser = new CellParser(profile, template);
+        foreach (var (r, text) in scan.NameRows)
+        {
+            if (r == mine) continue;
+            var name = System.Text.RegularExpressions.Regex.Replace(NameMatcher.PrintedName(text), @"\s+", " ").Trim(' ', ',', '.', '|', '_', '-');
+            if (name.Count(char.IsLetter) < 3) continue;
+            var days = new Storage.CoworkerDay[7];
+            for (var d = 0; d < 7; d++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (layout.DayBands[d] is null) { days[d] = Storage.CoworkerDay.Unreadable; continue; }
+                var cell = ReadDay(page, grid, layout, d, r, scan.PrintHeight, secondRead: false);
+                if (!cell.Hints.HasInk) continue;
+                var (day, _) = parser.Parse(scan.Week.Days[d].Date, d, cell, null, null);
+                days[d] = day.Kind switch
+                {
+                    DayKind.Shift when day is { Start: { } s, End: { } e } => new Storage.CoworkerDay(s, e),
+                    DayKind.Unresolved => Storage.CoworkerDay.Unreadable,
+                    _ => Storage.CoworkerDay.None,
+                };
+            }
+            rows.Add(new Storage.CoworkerRow(name, days));
+        }
+        return rows;
     }
 
     /// <summary>Photo → working page (straightened or scaled up) and the fitted grid with its line masks.</summary>
@@ -282,8 +332,9 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
     internal (int? Row, double Score, double RunnerUp) FindMyRow(Mat page, Grid grid, int nameBand)
     {
         var scores = new List<(int Row, double Score)>();
-        foreach (var (r, text) in NameCells(page, grid, nameBand))
-            scores.Add((r, NameMatcher.Score(profile.PrintedName, text)));   // only the score is kept
+        _nameRows = NameCells(page, grid, nameBand).ToList();   // held for this scan only, in case the other rows are read
+        foreach (var (r, text) in _nameRows)
+            scores.Add((r, NameMatcher.Score(profile.PrintedName, text)));
         var ranked = scores.OrderByDescending(x => x.Score).ToList();
         if (ranked.Count == 0) return (null, 0, 0);
         var runnerUp = ranked.Count > 1 ? ranked[1].Score : 0;
@@ -302,7 +353,7 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
         }
     }
 
-    private CellReading ReadDayCell(Mat cell, double? printHeight = null)
+    private CellReading ReadDayCell(Mat cell, double? printHeight = null, bool secondRead = true)
     {
         var hints = CellAnalyzer.Analyze(cell, printHeight);
         if (!hints.HasInk) return new CellReading("", 1.0) { Hints = hints };
@@ -317,6 +368,7 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
         }
         // Second, independent read of the same cell (binarised instead of greyscale). The parser compares
         // the two; a disagreement on the times is flagged rather than resolved by guessing.
+        if (!secondRead) return new CellReading(text, conf) { Hints = hints };
         var alt = Read(cell, OcrMode.Block, binarize: true);
         return new CellReading(text, conf) { Hints = hints, AltText = alt.Text };
     }

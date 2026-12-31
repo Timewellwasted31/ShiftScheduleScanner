@@ -14,6 +14,7 @@ public sealed class WeekPage : ContentPage
     private readonly WeekResult _week;
     private readonly SavedWeek? _saved;
     private readonly Border _calendarCard = Card(new VerticalStackLayout());
+    private readonly Border _coworkerCard = Card(new VerticalStackLayout());
     private readonly VerticalStackLayout _bottom = new() { Spacing = 2 };
 
     public WeekPage(WeekResult week, bool setup, SavedWeek? saved = null)
@@ -64,6 +65,17 @@ public sealed class WeekPage : ContentPage
             setup ? Small(total) : new BoxView { HeightRequest = 0 },
             Card(flagStack, background: flags.Count == 0 ? OkSoft : WarnSoft, stroke: flags.Count == 0 ? OkSoft : WarnSoft));
         if (!setup && saved is not null) content.Children.Add(_calendarCard);
+        if (!setup && saved is not null && s.Profile!.KeepCoworkerShifts)
+        {
+            content.Children.Add(_coworkerCard);
+            _coworkerCard.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () =>
+                {
+                    if (s.Coworkers.Load(week.WeekStart).Count > 0) await Navigation.PushAsync(new CoworkersPage(week));
+                }),
+            });
+        }
 
         if (setup)
         {
@@ -89,6 +101,28 @@ public sealed class WeekPage : ContentPage
     {
         base.OnAppearing();
         if (_saved is not null) ShowCalendar();   // the calendar may have been connected on another screen
+        ShowCoworkers();
+    }
+
+    private void ShowCoworkers()
+    {
+        var s = AppState.Current;
+        if (_saved is null || !s.Profile!.KeepCoworkerShifts) return;
+        var reading = s.CoworkerWeekBeingRead == _week.WeekStart && !s.CoworkerTask.IsCompleted;
+        var rows = s.Coworkers.Load(_week.WeekStart);
+        _coworkerCard.Content = new VerticalStackLayout
+        {
+            Spacing = 4,
+            Children =
+            {
+                Heading("Coworkers"),
+                Small(reading ? "Reading the other rows in the background…"
+                    : rows.Count == 0 ? "No coworker shifts are stored for this week."
+                    : $"{rows.Count} people · {rows.Sum(r => r.Days.Count(d => d.IsShift))} shifts stored on this phone. Tap to see who's working.", Text),
+            },
+        };
+        if (reading)
+            _ = s.CoworkerTask.ContinueWith(_ => MainThread.BeginInvokeOnMainThread(ShowCoworkers));
     }
 
     private static Border Chip(string text, Color background, Color ink) => new()
@@ -190,16 +224,58 @@ public sealed class HomePage : ContentPage
     private void Fill()
     {
         var s = AppState.Current;
-        var t = s.Template!;
         var profile = s.Profile!;
         var first = profile.PrintedName.Contains(',')
             ? profile.PrintedName[(profile.PrintedName.IndexOf(',') + 1)..].Trim().Split(' ')[0]
             : profile.PrintedName.Split(' ')[0];
         _body.Children.Clear();
-        _body.Children.Add(new BoxView { HeightRequest = 8, Color = Colors.Transparent });
+
+        // Greeting, with the way into the profile and setup.
+        var top = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Margin = new Thickness(0, 8, 0, 0) };
+        top.Add(Title($"Hi {first}"), 0, 0);
+        var profileButton = Pill("Profile");
+        profileButton.VerticalOptions = LayoutOptions.Center;
+        profileButton.Clicked += async (_, _) => await Navigation.PushAsync(new SettingsPage());
+        top.Add(profileButton, 1, 0);
+        _body.Children.Add(top);
         if (_justSetUp)
             _body.Children.Add(Card(new VerticalStackLayout { Spacing = 4, Children = { Heading("✓ You're set up"), Small("From now on, just photograph each new week.", Text) } }, OkSoft, OkSoft));
-        _body.Children.Add(Title($"Hi {first}"));
+
+        // The next shift, from the weeks scanned so far.
+        var weeks = s.Weeks.Recent(8);
+        var now = DateTimeOffset.Now;
+        Label White(string text, double size, bool bold = false, double opacity = 1) => new()
+        {
+            Text = text, FontSize = size, TextColor = Colors.White, Opacity = opacity, FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None,
+            LineBreakMode = LineBreakMode.WordWrap,
+        };
+        if (NextShift.Find(weeks.Select(w => w.Week), profile, now) is { } next)
+        {
+            var d = next.Day;
+            var role = d.PrintedRole is { } pr ? profile.LabelFor(pr) : null;
+            var holiday = d.HolidayName is { } h ? $" · {h}" : "";
+            var card = Card(new VerticalStackLayout
+            {
+                Spacing = 2,
+                Children =
+                {
+                    White(next.OnNow(now) ? "YOUR SHIFT · ON NOW" : $"YOUR NEXT SHIFT · {NextShift.When(next, now).ToUpperInvariant()}", 13, bold: true, opacity: 0.85),
+                    White(d.Date.ToString("dddd, MMM d"), 26, bold: true),
+                    White($"{d.Start:h:mm tt} – {d.End:h:mm tt}{(d.EndsNextDay ? " (next day)" : "")}", 20),
+                    White((role ?? profile.EmployerLabel) + holiday, 14, opacity: 0.85),
+                },
+            }, Primary, Primary);
+            card.Padding = new Thickness(18, 16);
+            if (weeks.FirstOrDefault(w => w.Week.Days.Contains(d)) is { } inWeek)
+                card.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new WeekPage(inWeek.Week, setup: false, inWeek))) });
+            _body.Children.Add(card);
+        }
+        else
+            _body.Children.Add(Card(new VerticalStackLayout
+            {
+                Spacing = 2,
+                Children = { Heading("No upcoming shift"), Small(weeks.Count == 0 ? "Scan this week's schedule to see your next shift here." : "The weeks scanned so far have no shift still to come. Scan the new schedule when it's posted.", Text) },
+            }));
 
         // Calendar connection.
         var connected = profile.TargetCalendarId is not null;
@@ -216,7 +292,6 @@ public sealed class HomePage : ContentPage
         _body.Children.Add(calendar);
 
         // Weeks scanned so far.
-        var weeks = s.Weeks.Recent(8);
         var history = new VerticalStackLayout { Spacing = 0, Children = { Heading("Recent weeks") } };
         if (weeks.Count == 0) history.Children.Add(Small("No weeks scanned yet. Photograph this week's schedule to start.", Text));
         foreach (var w in weeks)
@@ -244,25 +319,6 @@ public sealed class HomePage : ContentPage
             history.Children.Add(row);
         }
         _body.Children.Add(Card(history));
-
-        var kind = t.CellKind switch
-        {
-            CellKind.ShiftName => "shift names (with the times you gave)",
-            CellKind.Hours => $"hours, starting at {t.UsualStart}",
-            _ => t.TimesWithoutAmPm ? "times without am/pm" : "times and roles",
-        };
-        _body.Children.Add(Card(new VerticalStackLayout
-        {
-            Spacing = 4,
-            Children =
-            {
-                Heading("Your setup"),
-                Small($"Looking for \"{profile.PrintedName}\" · {profile.EmployerLabel} · {profile.TimeZoneId.Replace('_', ' ')}", Text),
-                Small($"Week starts {t.WeekStartsOn} · dates {(t.DayFirst ? "day/month" : "month/day")} · cells hold {kind}" +
-                      (t.HasTotalColumn ? " · has a total-hours column" : "")),
-                TextButton("Redo setup", () => Navigation.PushAsync(new ProfilePage())),
-            },
-        }));
     }
 
     private async Task Pick(bool camera)

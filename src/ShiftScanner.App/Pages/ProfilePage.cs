@@ -14,7 +14,8 @@ public sealed class ProfilePage : ContentPage
     private bool _use24;
     private string _timeZone;
 
-    public ProfilePage()
+    /// <param name="edit">True when opened from the profile screen: saves and goes back instead of continuing setup.</param>
+    public ProfilePage(bool edit = false)
     {
         var s = AppState.Current;
         var names = SplitName(s.Profile?.PrintedName ?? "");
@@ -60,14 +61,14 @@ public sealed class ProfilePage : ContentPage
 
         var error = Small("", Warn);
         Ui.Page(this, Stack(
-                Steps(1, 4, "You"),
-                Title("About you"),
+                edit ? Small("PROFILE", Primary) : Steps(1, 4, "You"),
+                Title(edit ? "Your details" : "About you"),
                 new VerticalStackLayout { Spacing = 8, Children = { Body("Your name, as it's printed on the schedule", size: 14), nameGrid } },
                 new VerticalStackLayout { Spacing = 6, Children = { Body("Where you work", size: 14), empBox, empHint } },
                 Card(new VerticalStackLayout { Spacing = 12, Children = { Heading("Reminders"), _reminderList, new BoxView { HeightRequest = 1, Color = Divider }, ReminderAdder() } }),
                 zoneCard,
                 error),
-            PrimaryButton("Next", async () =>
+            [PrimaryButton(edit ? "Save" : "Next", async () =>
             {
                 if ((first.Text ?? "").Count(char.IsLetter) < 1 || (last.Text ?? "").Count(char.IsLetter) < 1)
                 {
@@ -82,8 +83,10 @@ public sealed class ProfilePage : ContentPage
                 p.Reminders = _before.Distinct().OrderDescending().ToList();
                 p.ClockReminders = _clock.Distinct().OrderByDescending(c => c.DaysBefore).ThenBy(c => c.Time).ToList();
                 s.Profile = p;
-                await Navigation.PushAsync(new PhotoPage());
-            }));
+                if (!edit) { await Navigation.PushAsync(new PhotoPage()); return; }
+                s.Config.Save(p);
+                await Navigation.PopAsync();
+            }), .. edit ? new View[] { SecondaryButton("Cancel", () => Navigation.PopAsync()) } : []]);
     }
 
     // ---- names ----

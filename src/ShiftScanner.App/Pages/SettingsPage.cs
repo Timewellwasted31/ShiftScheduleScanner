@@ -1,0 +1,199 @@
+using ShiftScanner.App.Services;
+using ShiftScanner.Core.Model;
+using ShiftScanner.Core.Setup;
+using ShiftScanner.Core.Storage;
+using static ShiftScanner.App.Services.Ui;
+
+namespace ShiftScanner.App.Pages;
+
+/// <summary>The profile: your details, how the schedule is read, the calendar, and coworkers' shifts.</summary>
+public sealed class SettingsPage : ContentPage
+{
+    private readonly VerticalStackLayout _body = new() { Spacing = 14 };
+
+    public SettingsPage()
+    {
+        Ui.Page(this, _body, SecondaryButton("Back", () => Navigation.PopAsync()));
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        Fill();
+    }
+
+    private Border Tappable(string heading, IEnumerable<string> lines, string action, Func<Task> go)
+    {
+        var stack = new VerticalStackLayout { Spacing = 4, Children = { Heading(heading) } };
+        foreach (var l in lines) stack.Children.Add(Small(l, Text));
+        stack.Children.Add(new Label { Text = action + "  ›", TextColor = Primary, FontSize = 15, FontAttributes = FontAttributes.Bold, Margin = new Thickness(0, 6, 0, 0) });
+        var card = Card(stack);
+        card.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await go()) });
+        return card;
+    }
+
+    private void Fill()
+    {
+        var s = AppState.Current;
+        var p = s.Profile!;
+        var t = s.Template!;
+        _body.Children.Clear();
+        _body.Children.Add(Small("PROFILE", Primary));
+        _body.Children.Add(Title("Your profile"));
+
+        var reminders = p.Reminders.Count + p.ClockReminders.Count;
+        _body.Children.Add(Tappable("Your details",
+        [
+            $"Name on the schedule: {p.PrintedName}",
+            $"Workplace: {p.EmployerLabel}",
+            $"Time zone: {p.TimeZoneId.Replace('_', ' ')}",
+            reminders == 0 ? "No reminders" : $"{reminders} reminder{(reminders == 1 ? "" : "s")} per shift",
+        ], "Change your details", () => Navigation.PushAsync(new ProfilePage(edit: true))));
+
+        var kind = t.CellKind switch
+        {
+            CellKind.ShiftName => "shift names (with the times you gave)",
+            CellKind.Hours => $"hours, starting at {t.UsualStart}",
+            _ => t.TimesWithoutAmPm ? "times without am/pm" : "times and roles",
+        };
+        _body.Children.Add(Tappable("How your schedule is read",
+        [
+            $"Week starts {t.WeekStartsOn} · dates written {(t.DayFirst ? "day/month" : "month/day")}",
+            $"Each day holds {kind}" + (t.HasTotalColumn ? " · has a total-hours column" : ""),
+            "Learned from the example photo you confirmed. If the schedule's layout changes, set it up again with a new photo.",
+        ], "Redo setup with a new photo", () => Navigation.PushAsync(new PhotoPage())));
+
+        var connected = p.TargetCalendarId is not null;
+        _body.Children.Add(Tappable("Calendar",
+            [connected ? $"Shifts go to \"{p.TargetCalendarName}\"." : "No calendar is connected."],
+            connected ? "Change the calendar" : "Connect a calendar", () => Navigation.PushAsync(new CalendarPage())));
+
+        // Coworkers' shifts.
+        var weeks = s.Coworkers.Weeks().Count;
+        var size = s.Coworkers.SizeBytes;
+        var keep = new Switch { IsToggled = p.KeepCoworkerShifts, OnColor = OkSoft, ThumbColor = Primary, VerticalOptions = LayoutOptions.Center };
+        var head = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        head.Add(Heading("Keep coworkers' shifts"), 0, 0);
+        head.Add(keep, 1, 0);
+        var stored = Small(weeks == 0 ? "Nothing stored yet."
+            : $"Stored now: {weeks} week{(weeks == 1 ? "" : "s")}, {(size < 1024 ? $"{size} bytes" : $"{size / 1024.0:0.#} KB")}.", Text);
+        var cw = new VerticalStackLayout
+        {
+            Spacing = 6,
+            Children =
+            {
+                head,
+                Small("After your own week is read, the other rows' names and shift times are read too and kept on this phone only. They never go to a calendar and are never sent anywhere.", Text),
+                stored,
+            },
+        };
+        if (weeks > 0)
+            cw.Children.Add(TextButton("Delete the stored coworker shifts", async () =>
+            {
+                if (!await DisplayAlert("Coworkers' shifts", "Delete all the coworker shifts stored on this phone? Your own weeks are kept.", "Delete", "Cancel")) return;
+                await s.CoworkerTask;
+                s.Coworkers.Clear();
+                Fill();
+            }));
+        keep.Toggled += (_, e) =>
+        {
+            p.KeepCoworkerShifts = e.Value;
+            s.Config.Save(p);
+        };
+        _body.Children.Add(Card(cw));
+    }
+}
+
+/// <summary>Who is working each day of a scanned week, from the stored coworker shifts.</summary>
+public sealed class CoworkersPage : ContentPage
+{
+    private readonly WeekResult _week;
+    private readonly IReadOnlyList<CoworkerRow> _rows;
+    private readonly VerticalStackLayout _list = new() { Spacing = 0 };
+    private readonly List<Button> _dayButtons = new();
+    private int _day;
+
+    public CoworkersPage(WeekResult week)
+    {
+        _week = week;
+        _rows = AppState.Current.Coworkers.Load(week.WeekStart);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _day = Math.Max(0, week.Days.ToList().FindIndex(d => d.Date == today));
+
+        var days = new Grid { ColumnSpacing = 4 };
+        for (var i = 0; i < week.Days.Count; i++)
+        {
+            var index = i;
+            days.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            var b = new Button
+            {
+                Text = week.Days[i].Date.ToString("ddd") + "\n" + week.Days[i].Date.Day, FontSize = 13, Padding = 0, HeightRequest = 52, CornerRadius = 12,
+                LineBreakMode = LineBreakMode.WordWrap, FontAttributes = FontAttributes.Bold,
+            };
+            b.Clicked += (_, _) => { _day = index; Show(); };
+            _dayButtons.Add(b);
+            days.Add(b, i, 0);
+        }
+        Ui.Page(this, Stack(
+                Small("COWORKERS", Primary),
+                Title($"Week of {week.WeekStart:MMM d}"),
+                days,
+                Card(_list),
+                Small("Read once from the photo and not double-checked like your own row. \"Couldn't read\" means something was printed that wasn't a clear shift.")),
+            SecondaryButton("Back", () => Navigation.PopAsync()));
+        Show();
+    }
+
+    private void Show()
+    {
+        for (var i = 0; i < _dayButtons.Count; i++)
+        {
+            _dayButtons[i].BackgroundColor = i == _day ? Primary : OkSoft;
+            _dayButtons[i].TextColor = i == _day ? Colors.White : Primary;
+        }
+        var mine = _week.Days[_day];
+        _list.Children.Clear();
+        _list.Children.Add(Row("You", mine.Kind == DayKind.Shift ? $"{mine.Start:h:mm tt} – {mine.End:h:mm tt}" : "Not working", null, bold: true));
+
+        var working = _rows.Where(r => r.Days[_day].IsShift).OrderBy(r => r.Days[_day].Start).ThenBy(r => r.Name).ToList();
+        foreach (var r in working)
+        {
+            var d = r.Days[_day];
+            var together = mine.Kind == DayKind.Shift && mine.Start is { } ms && mine.End is { } me && !mine.EndsNextDay && d.Start < me && d.End > ms;
+            _list.Children.Add(new BoxView { HeightRequest = 1, Color = Divider });
+            _list.Children.Add(Row(r.Name, $"{d.Start:h:mm tt} – {d.End:h:mm tt}", together ? "With you" : null));
+        }
+        var unread = _rows.Where(r => r.Days[_day].Unread).Select(r => r.Name).ToList();
+        if (working.Count == 0)
+        {
+            _list.Children.Add(new BoxView { HeightRequest = 1, Color = Divider });
+            _list.Children.Add(Small("No coworker shifts were read for this day.", Text).With(l => l.Margin = new Thickness(0, 12)));
+        }
+        if (unread.Count > 0)
+        {
+            _list.Children.Add(new BoxView { HeightRequest = 1, Color = Divider });
+            _list.Children.Add(Small("Couldn't read: " + string.Join("; ", unread)).With(l => l.Margin = new Thickness(0, 12, 0, 4)));
+        }
+    }
+
+    private static View Row(string name, string time, string? chip, bool bold = false)
+    {
+        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Padding = new Thickness(0, 10), ColumnSpacing = 8 };
+        row.Add(new VerticalStackLayout
+        {
+            Children =
+            {
+                new Label { Text = name, FontSize = 15, TextColor = Text, FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None, LineBreakMode = LineBreakMode.TailTruncation },
+                Small(time, bold ? Text : Muted),
+            },
+        }, 0, 0);
+        if (chip is not null)
+            row.Add(new Border
+            {
+                BackgroundColor = OkSoft, StrokeThickness = 0, Padding = new Thickness(10, 4), VerticalOptions = LayoutOptions.Center,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+                Content = new Label { Text = chip, TextColor = Primary, FontSize = 13, FontAttributes = FontAttributes.Bold },
+            }, 1, 0);
+        return row;
+    }
+}

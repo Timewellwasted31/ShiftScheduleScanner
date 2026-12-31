@@ -11,8 +11,8 @@
 
     <ApplicationTitle>Shift Scanner</ApplicationTitle>
     <ApplicationId>com.shiftschedulescanner.app</ApplicationId>
-    <ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
-    <ApplicationVersion>5</ApplicationVersion>
+    <ApplicationDisplayVersion>0.4.0</ApplicationDisplayVersion>
+    <ApplicationVersion>6</ApplicationVersion>
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
 
     <!-- Phones are arm64. The Android Tesseract package only ships ARM code; x86_64 emulators run

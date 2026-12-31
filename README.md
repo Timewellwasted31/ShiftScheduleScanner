@@ -59,8 +59,17 @@ the part each question is about is lit and the rest dimmed (the table with dragg
 total, your row, date order, the week's date, each role label, shift-name times or usual start) → your
 week as read → save.
 
-The home screen then scans each new week, lists the weeks already scanned (the user's own row only, one
-small JSON file per week in the app's private folder) and shows the calendar connection. Shifts are written
+The home screen opens on the user's next upcoming shift, scans each new week, lists the weeks already
+scanned (the user's own row, one small JSON file per week in the app's private folder) and shows the
+calendar connection. A Profile button leads to the user's details (name, workplace, reminders, time
+zone), how the schedule is read (with "redo setup"), the calendar, and the coworker switch.
+
+**Coworkers' shifts (optional, on by default, switch in Profile).** After the user's own week is on
+screen, the other rows are read in the background: name and shift times only, one read per cell, not
+double-checked or flagged like the user's row. They are kept in one binary file (`CoworkerStore`): each
+name once, then a name number plus three bytes per day per person per week, about 400 bytes for a week
+of ten people. They are shown per day ("who's working, who's with you"), never go to a calendar, never
+leave the phone, and can be deleted from Profile. Shifts are written
 to a calendar in the phone's own calendar storage (`CalendarContract`), which Samsung Calendar, Google
 Calendar and other calendar apps all display: the user picks one of the phone's calendars, or a new one
 that never leaves the phone. Only days read as a shift are added; a day that still needs a decision is
@@ -166,9 +175,10 @@ If two rows match almost equally, the week is flagged.
    60–70%, so 70% flagged everything. To be re-tuned on the real photos.
 9. **Reference date** used to pick the year when the "Week Begin" line is unreadable: the photo file's date.
 10. **Week start must be a Sunday;** otherwise it's flagged.
-11. **Privacy:** other rows' name cells are read only to compare against my name, and other cells in a day
-    column only to check "is this a time range" when looking for a holiday column. None of it is kept.
-    `ScanResult` holds my row's crops only. (The flattened page is kept in memory for debugging; the app won't store it.)
+11. **Privacy:** a scan reads other rows' name cells only to compare against my name, and other cells in a day
+    column only to check "is this a time range" when looking for a holiday column; `ScanResult` holds my
+    row's crops only. Other rows' shift times are read and kept only by the separate coworker step
+    (`ReadCoworkers`), which the profile can switch off. (The flattened page is kept in memory for debugging; the app won't store it.)
 
 ## Why these libraries, and the Android caveat
 

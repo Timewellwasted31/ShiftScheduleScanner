@@ -26,6 +26,8 @@ public sealed class UserProfile
     public List<string> NoShiftMarks { get; set; } = new();
     public BreakRule BreakRule { get; set; } = BreakRule.Default;
     public bool ConflictCheck { get; set; } = true;
+    /// <summary>Also read and keep coworkers' shift times from each scanned schedule (on the device only).</summary>
+    public bool KeepCoworkerShifts { get; set; } = true;
     /// <summary>Role that a green highlight hints at. The printed role always wins.</summary>
     public string HighlightRole { get; set; } = "Shift Leader";
     /// <summary>Fixed-date holiday names used to tag shifts and recognise closed-day writing.</summary>

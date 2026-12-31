@@ -92,6 +92,21 @@ public class ImageTests(ScannerFixture fx, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public void Coworker_rows_are_read_without_the_users_own_row()
+    {
+        var scan = fx.Scanner.Scan(Path.Combine(fx.SyntheticDir, ExpectedWeeks.All[0].Id + ".jpg"));
+        var rows = fx.Scanner.ReadCoworkers(scan);
+        foreach (var r in rows)
+            output.WriteLine($"{r.Name}: {string.Join(" | ", r.Days.Select(d => d.IsShift ? $"{d.Start:H:mm}-{d.End:H:mm}" : d.Unread ? "?" : "-"))}");
+        Assert.InRange(rows.Count, 10, 12);   // 14 rows less the spacer and the user's own
+        Assert.All(rows, r => Assert.StartsWith("Employee, Sample", r.Name));
+        Assert.DoesNotContain(rows, r => r.Name.Contains("Carter"));
+        var shifts = rows.SelectMany(r => r.Days).Where(d => d.IsShift).ToList();
+        Assert.True(shifts.Count >= 20, $"only {shifts.Count} coworker shifts read");
+        Assert.All(shifts, d => Assert.True(d.End > d.Start));
+    }
+
+    [Fact]
     public void Edge_cases_are_flagged_not_guessed()
     {
         var cases = SyntheticSchedule.GenerateEdgeCases(fx.EdgeDir).ToDictionary(c => c.Case);
