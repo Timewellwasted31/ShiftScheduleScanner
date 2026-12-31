@@ -13,3 +13,6 @@ fixtures/degraded/
 fixtures/synthetic/
 fixtures/synthetic-edge/
 fixtures/local.txt
+# iPhone native build leftovers
+native/ios/work/
+native/ios/OpenCvSharpExtern.xcframework/

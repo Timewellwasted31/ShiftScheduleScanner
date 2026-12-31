@@ -170,7 +170,7 @@ public sealed class WeekPage : ContentPage
         var connected = s.Profile!.TargetCalendarId is not null;
         var lines = new VerticalStackLayout { Spacing = 4, Children = { Heading(_saved.InCalendar ? "✓ In your calendar" : "Calendar") } };
         lines.Children.Add(Small(
-            _saved.InCalendar ? $"{_saved.EventIds.Count} shift(s) in \"{_saved.CalendarName}\", added {_saved.AddedToCalendarAt:MMM d, h:mm tt}."
+            _saved.InCalendar ? $"{_saved.EventCount} shift(s) in \"{_saved.CalendarName}\", added {_saved.AddedToCalendarAt:MMM d, h:mm tt}."
             : !connected ? "No calendar is connected yet."
             : shifts == 0 ? "This week has no shifts to add."
             : $"{shifts} shift(s) ready to add to \"{s.Profile.TargetCalendarName}\".", Text));
@@ -185,7 +185,7 @@ public sealed class WeekPage : ContentPage
         else if (shifts > 0)
             _bottom.Children.Add(PrimaryButton(_saved.InCalendar ? "Update the calendar" : $"Add {shifts} shift(s) to my calendar", AddToCalendar));
         _bottom.Children.Add(SecondaryButton("Done", () => Navigation.PopToRootAsync()));
-        if (_saved.EventIds.Count > 0)
+        if (_saved.EventCount > 0)
             _bottom.Children.Add(TextButton("Remove these from my calendar", async () =>
             {
                 if (!await CalendarService.EnsurePermissionAsync()) return;

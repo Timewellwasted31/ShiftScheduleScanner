@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- Android is the everyday build. The iPhone target is added on a Mac, or with -p:IncludeIos=true
+         (on Windows that only compiles the code; packaging an iPhone app needs a Mac with Xcode). -->
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeIos)' == 'true' Or $([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
@@ -13,8 +16,11 @@
     <ApplicationId>com.shiftschedulescanner.app</ApplicationId>
     <ApplicationDisplayVersion>0.4.0</ApplicationDisplayVersion>
     <ApplicationVersion>6</ApplicationVersion>
-    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
 
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <!-- Phones are arm64. The Android Tesseract package only ships ARM code; x86_64 emulators run
          this APK through Android's built-in ARM translation. -->
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
@@ -24,13 +30,21 @@
     <TrimMode>partial</TrimMode>
   </PropertyGroup>
 
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+    <!-- The text reader resets two engine flags by reflection (PhoneOcrEngine); keep the linker off the libraries it touches. -->
+    <MtouchLink>SdkOnly</MtouchLink>
+  </PropertyGroup>
+
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#2E5E4E" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#2E5E4E" BaseSize="160,160" />
     <!-- Tesseract English model; copied to app storage on first run. -->
     <MauiAsset Include="..\..\tessdata\eng.traineddata" LogicalName="eng.traineddata" />
     <!-- OpenCvSharp native code for Android, built from source (see native/android/README.md). -->
-    <AndroidNativeLibrary Include="..\..\native\android\arm64-v8a\libOpenCvSharpExtern.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" Include="..\..\native\android\arm64-v8a\libOpenCvSharpExtern.so" Abi="arm64-v8a" />
+    <!-- OpenCvSharp native code for iPhone, built on a Mac by native/ios/build.sh (see native/ios/README.md). -->
+    <NativeReference Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And Exists('..\..\native\ios\OpenCvSharpExtern.xcframework')" Include="..\..\native\ios\OpenCvSharpExtern.xcframework" Kind="Framework" SmartLink="False" />
   </ItemGroup>
 
   <ItemGroup>

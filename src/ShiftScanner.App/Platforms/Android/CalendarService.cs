@@ -11,16 +11,6 @@ public sealed class ReceiveSmsPermission : Permissions.BasePlatformPermission
     public override (string androidPermission, bool isRuntime)[] RequiredPermissions => [(Android.Manifest.Permission.ReceiveSms, true)];
 }
 
-/// <summary>A calendar on this phone that the app may write to.</summary>
-public sealed record PhoneCalendar(string Id, string Name, string Account, string AccountType)
-{
-    public bool OnThisPhoneOnly => AccountType == CalendarContract.AccountTypeLocal || AccountType.Contains("local", StringComparison.OrdinalIgnoreCase);
-    public string Where => OnThisPhoneOnly ? "On this phone only"
-        : AccountType.Contains("google", StringComparison.OrdinalIgnoreCase) ? $"Google · {Account}"
-        : AccountType.Contains("samsung", StringComparison.OrdinalIgnoreCase) ? $"Samsung · {Account}"
-        : Account;
-}
-
 /// <summary>
 /// Writes shifts into the phone's own calendar storage, which Samsung Calendar, Google Calendar and
 /// other calendar apps all show. The app never sends shifts anywhere itself: if the chosen calendar belongs to

@@ -40,6 +40,18 @@ public sealed class MyCodePage : ContentPage
 
         // Picking the texts up automatically needs the phone's "receive SMS" permission.
         var pickup = Card(new VerticalStackLayout());
+#if !ANDROID
+        // iPhone gives no app access to incoming texts, so a week sent by text is pasted in below.
+        pickup.Content = new VerticalStackLayout
+        {
+            Spacing = 6,
+            Children =
+            {
+                Heading("When a shift text arrives"),
+                Small("iPhone doesn't let apps read text messages. Copy the whole message in Messages and use \"Paste a shift text\" below.", Text),
+            },
+        };
+#else
         async Task ShowPickup()
         {
             var allowed = await Permissions.CheckStatusAsync<ReceiveSmsPermission>() == PermissionStatus.Granted;
@@ -65,6 +77,7 @@ public sealed class MyCodePage : ContentPage
             pickup.Stroke = allowed ? OkSoft : Divider;
         }
         _ = ShowPickup();
+#endif
 
         Ui.Page(this, Stack(
                 Small("PROFILE", Primary),
@@ -226,7 +239,7 @@ public sealed class ShareAppPage : ContentPage
         Ui.Page(this, Stack(
                 Small("OPTIONS", Primary),
                 Title("Share the app"),
-                Body("Point another Android phone's camera at this code. It opens the download of the newest Shift Scanner; tapping the downloaded file installs it.", Muted),
+                Body("Point another Android phone's camera at this code. It opens the download of the newest Shift Scanner for Android; tapping the downloaded file installs it.", Muted),
                 Card(new VerticalStackLayout { Spacing = 10, Children = { code, Small(DownloadUrl).Center() } }),
                 Small("The first time, Android asks that phone to allow installing from its browser. This phone sends nothing: the other phone downloads the app from the project's public release page.")),
             SecondaryButton("Back", () => Navigation.PopAsync()));

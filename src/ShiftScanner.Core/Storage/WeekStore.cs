@@ -15,6 +15,9 @@ public sealed class SavedWeek
     public DateTime? AddedToCalendarAt { get; set; }
     /// <summary>Calendar event id per day ("yyyy-MM-dd"), so a re-scan replaces its own events and nothing else.</summary>
     public Dictionary<string, long> EventIds { get; set; } = new();
+    /// <summary>The same for iPhone, whose calendar gives each event a text identifier.</summary>
+    public Dictionary<string, string> EventRefs { get; set; } = new();
+    [JsonIgnore] public int EventCount => EventIds.Count + EventRefs.Count;
     /// <summary>
     /// Phone numbers of the followers whose rows were read to the careful standard in this scan. Only
     /// they are offered a text for this week; someone added later needs the week scanned again.
@@ -57,6 +60,7 @@ public sealed class WeekStore(string folder)
             Week = week, ScannedAt = scannedAt,
             CalendarId = earlier?.CalendarId, CalendarName = earlier?.CalendarName,
             EventIds = earlier?.EventIds ?? new(),
+            EventRefs = earlier?.EventRefs ?? new(),
             // A changed reading is not "in the calendar" until the user adds it again.
             AddedToCalendarAt = earlier is not null && SameShifts(earlier.Week, week) ? earlier.AddedToCalendarAt : null,
         };

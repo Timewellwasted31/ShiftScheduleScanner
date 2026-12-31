@@ -182,6 +182,21 @@ public static class Ui
         }
         page.Appearing += (_, _) => { ScreenSwiped -= Swiped; ScreenSwiped += Swiped; };
         page.Disappearing += (_, _) => ScreenSwiped -= Swiped;
+#if !ANDROID
+        // No activity-level touch hook here: recognisers on the page and its scrolling content instead.
+        var targets = new List<View>();
+        if (page.Content is Grid grid)
+        {
+            targets.Add(grid);
+            targets.AddRange(grid.Children.OfType<ScrollView>().Select(sc => sc.Content).OfType<View>());
+        }
+        foreach (var t in targets)
+        {
+            var swipe = new SwipeGestureRecognizer { Direction = direction, Threshold = 80 };
+            swipe.Swiped += (_, _) => Swiped(direction);
+            t.GestureRecognizers.Add(swipe);
+        }
+#endif
     }
 
     /// <summary>A quiet line that says where a swipe leads, and does the same when tapped.</summary>

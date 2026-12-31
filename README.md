@@ -95,9 +95,22 @@ replaces the user's own scan of the same week, and an unreadable day arrives as 
 followed person's row is read twice, like the user's own; a week scanned before the person was added
 must be scanned again before it can be texted.
 
-The format is plain text and platform-neutral (all of it is in the core library), but only an Android
-app exists. iOS does not let any app read incoming texts, so an iPhone build would receive by paste
-or by a tapped link, never automatically.
+The format is plain text and platform-neutral (all of it is in the core library). iOS does not let any
+app read incoming texts, so the iPhone build receives a week by paste, never automatically.
+
+### iPhone (in progress, never run)
+
+The app project has an iPhone target (`net10.0-ios`), added on a Mac or with `-p:IncludeIos=true`. It
+shares every screen and the whole reading pipeline with Android; the platform pieces are in
+`Platforms/iOS`: the calendar through EventKit, permission texts in `Info.plist`, and paste-in for shift
+texts. The same Tesseract engine is used (`TesseractOcrMaui` ships iOS code). The OpenCvSharp native
+library must be built on a Mac (`native/ios/build.sh`), and `.github/workflows/ios.yml` builds it and an
+unsigned `.ipa` on a cloud Mac.
+
+State: the iPhone target compiles on Windows (`dotnet build -f net10.0-ios -p:IncludeIos=true
+-p:IsMacEnabled=false`). Nothing has been built on a Mac, packaged, installed or run on an iPhone yet.
+Installing on an iPhone also needs Apple signing (an Apple Developer account, or weekly re-signing
+with a free Apple ID).
 
 The app goes online for one thing only: once a day it asks the project's public release page for the
 newest version number (`UpdateService`: one request that follows no redirect and reads the version from

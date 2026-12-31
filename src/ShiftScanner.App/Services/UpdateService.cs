@@ -16,13 +16,17 @@ public static class UpdateService
 
     public static string Installed => AppInfo.Current.VersionString;
 
+    /// <summary>The release page carries the Android build; other platforms update through their own install route.</summary>
+    public static bool Supported => DeviceInfo.Current.Platform == DevicePlatform.Android;
+
     /// <summary>The newer version found by the last check, or null when the installed one is current.</summary>
     public static Version? Available =>
-        Version.TryParse(Preferences.Default.Get(LatestKey, ""), out var v) && UpdateCheck.IsNewer(Installed, v) ? v : null;
+        !Supported ? null : Version.TryParse(Preferences.Default.Get(LatestKey, ""), out var v) && UpdateCheck.IsNewer(Installed, v) ? v : null;
 
     /// <summary>Checks at most once a day. Returns true when the answer changed what <see cref="Available"/> says.</summary>
     public static async Task<bool> CheckIfDueAsync()
     {
+        if (!Supported) return false;
         var last = new DateTime(Preferences.Default.Get(LastCheckKey, 0L), DateTimeKind.Utc);
         if (DateTime.UtcNow - last < TimeSpan.FromHours(24)) return false;
         var before = Available;

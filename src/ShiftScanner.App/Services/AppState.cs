@@ -85,7 +85,7 @@ public sealed class AppState
                 dst.Close();
                 File.Move(file + ".tmp", file, overwrite: true);
             }
-            _ocr = new AndroidOcrEngine(folder);
+            _ocr = new PhoneOcrEngine(folder);
             return _ocr;
         }
         finally { _ocrLock.Release(); }

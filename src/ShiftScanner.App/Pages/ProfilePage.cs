@@ -44,7 +44,11 @@ public sealed class ProfilePage : ContentPage
         // Reminders: start from the saved ones, or the two usual ones for a new profile.
         if (s.Profile is { } saved) { _before.AddRange(saved.Reminders); _clock.AddRange(saved.ClockReminders); }
         else { _before.Add(TimeSpan.FromDays(1)); _before.Add(TimeSpan.FromHours(1)); }
+#if ANDROID
         _use24 = Android.Text.Format.DateFormat.Is24HourFormat(Android.App.Application.Context);
+#else
+        _use24 = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H');
+#endif
         ShowReminders();
 
         _timeZone = s.Profile?.TimeZoneId ?? AppConfig.LocalIanaTimeZone();

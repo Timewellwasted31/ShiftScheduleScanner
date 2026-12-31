@@ -115,6 +115,7 @@ public sealed class SettingsPage : ContentPage
         _body.Children.Add(Card(cw));
 
         // Updates: the app's only use of the internet.
+        if (!UpdateService.Supported) return;
         var auto = new Switch { IsToggled = p.CheckForUpdates, OnColor = OkSoft, ThumbColor = Primary, VerticalOptions = LayoutOptions.Center };
         auto.Toggled += (_, e) => { p.CheckForUpdates = e.Value; s.Config.Save(p); };
         var updateHead = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };

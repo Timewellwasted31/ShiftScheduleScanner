@@ -1,0 +1,48 @@
+name: iPhone build
+
+# Builds the iPhone app on a cloud Mac and keeps the unsigned .ipa as a download.
+# Started by hand (Actions tab › iPhone build › Run workflow) or by pushing to the "ios" branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install the iOS workload
+        run: dotnet workload install maui-ios
+
+      - name: Build the OpenCvSharp native framework
+        run: sh native/ios/build.sh
+
+      - name: Build the app (unsigned)
+        run: >
+          dotnet publish src/ShiftScanner.App/ShiftScanner.App.csproj
+          -f net10.0-ios -c Release -r ios-arm64
+          -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false
+          -p:BuildIpa=false -o out/ios
+
+      - name: Package the unsigned .ipa
+        run: |
+          APP=$(find src/ShiftScanner.App/bin/Release/net10.0-ios/ios-arm64 -maxdepth 2 -name "*.app" -type d | head -1)
+          test -n "$APP"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          (cd ipa && zip -qry ../ShiftScanner-unsigned.ipa Payload)
+          ls -la ShiftScanner-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShiftScanner-unsigned-ipa
+          path: ShiftScanner-unsigned.ipa

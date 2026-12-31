@@ -11,11 +11,11 @@ namespace ShiftScanner.App.Services;
 /// The phone's text reader: the same Tesseract engine and English model as the desktop build, through
 /// the TesseractOcrMaui binding. Everything runs on the device.
 /// </summary>
-public sealed class AndroidOcrEngine : IOcrEngine
+public sealed class PhoneOcrEngine : IOcrEngine
 {
     private readonly TessEngine _engine;
 
-    public AndroidOcrEngine(string tessdataFolder)
+    public PhoneOcrEngine(string tessdataFolder)
     {
         _engine = new TessEngine("eng", tessdataFolder, EngineMode.LstmOnly, new Dictionary<string, object>(), NullLogger.Instance);
         _engine.SetVariable("preserve_interword_spaces", "1");
