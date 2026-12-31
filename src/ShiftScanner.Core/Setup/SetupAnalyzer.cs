@@ -21,7 +21,7 @@ public sealed record RemovedPart(string What, string Why);
 /// "display numbers": columns 1..N left to right over every detected column, row 0 = header row,
 /// rows 1..M = the rows below it. The preview image shows the same numbers.
 /// </summary>
-public sealed class SetupProposal
+public sealed partial class SetupProposal
 {
     public required Mat Page { get; init; }
     public required Grid Grid { get; init; }
@@ -193,14 +193,15 @@ public sealed partial class SetupAnalyzer(UserProfile profile, IOcrEngine ocr)
     /// <summary>Recogniser runs saved / made by the last setup step (for timing reports).</summary>
     public (int Saved, int Made) OcrRuns => (_ocr.Hits, _ocr.Misses);
 
+    /// <summary>
+    /// Drops everything remembered from the photo. Call it when setup ends: until then the reads are kept
+    /// (in memory only) so that picking a different row doesn't read the whole photo again.
+    /// </summary>
+    public void Forget() => _ocr.Clear();
+
     public SetupProposal Analyze(Mat photo)
     {
-        try { return AnalyzeCore(photo); }
-        finally { _ocr.Clear(); }   // other rows' text is not kept once the row is found
-    }
-
-    private SetupProposal AnalyzeCore(Mat photo)
-    {
+        _ocr.Clear();
         var scanner = new ScheduleScanner(profile, _ocr);
         var sharpness = ImageQuality.Sharpness(photo);
         if (ImageQuality.Classify(sharpness) == Focus.Blurry)
@@ -362,8 +363,7 @@ public sealed partial class SetupAnalyzer(UserProfile profile, IOcrEngine ocr)
         p.MyRowScore = 1;
         p.RoleLabels.Clear();
         p.MarksSeen.Clear();
-        try { ReadExampleWeek(p, photo); }
-        finally { _ocr.Clear(); }
+        ReadExampleWeek(p, photo);
     }
 
     private void FindMyRow(SetupProposal p, ScheduleScanner scanner, Mat page)

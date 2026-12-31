@@ -338,6 +338,7 @@ static int RunSetup(string[] args, Func<string, string?> opt)
     }
 
     // Save.
+    analyzer.Forget();
     p.ApplyTo(profile);
     p.Reparse(profile);
     var template = p.BuildTemplate();

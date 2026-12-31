@@ -14,6 +14,9 @@ public static class Ui
     public static readonly Color Warn = Color.FromArgb("#B3412E");
     public static readonly Color WarnSoft = Color.FromArgb("#FBEDE9");
     public static readonly Color OkSoft = Color.FromArgb("#E7F1EC");
+    /// <summary>Behind the schedule photo, and the highlight colour drawn on it.</summary>
+    public static readonly Color Stage = Color.FromArgb("#141A17");
+    public static readonly Color Highlight = Color.FromArgb("#E8A33D");
 
     public static Label Title(string text) => new()
     {
@@ -75,7 +78,7 @@ public static class Ui
         FontSize = 15, CornerRadius = 26, HeightRequest = 48, Margin = new Thickness(0, 2),
     }.OnTap(onClick);
 
-    private static Button OnTap(this Button b, Func<Task> onClick)
+    public static Button OnTap(this Button b, Func<Task> onClick)
     {
         b.Clicked += async (_, _) =>
         {
@@ -85,6 +88,35 @@ public static class Ui
             finally { b.IsEnabled = true; }
         };
         return b;
+    }
+
+    /// <summary>A quiet text-only button for the less likely answer.</summary>
+    public static Button TextButton(string text, Func<Task> onClick) => new Button
+    {
+        Text = text, BackgroundColor = Colors.Transparent, TextColor = Primary, FontSize = 15, HeightRequest = 44, Padding = 0,
+    }.OnTap(onClick);
+
+    /// <summary>A small pill button used for choices inside a card (always dark text on a light pill).</summary>
+    public static Button Pill(string text, bool selected = false) => new()
+    {
+        Text = text, FontSize = 14, HeightRequest = 40, CornerRadius = 20, Padding = new Thickness(14, 0),
+        BackgroundColor = selected ? Primary : OkSoft, TextColor = selected ? Colors.White : Primary, FontAttributes = FontAttributes.Bold,
+    };
+
+    /// <summary>A text box with colours set explicitly, so it reads the same in light and dark mode.</summary>
+    public static (Border Box, Entry Entry) Box(string placeholder, string value, Keyboard? keyboard = null)
+    {
+        var entry = new Entry
+        {
+            Placeholder = placeholder, Text = value, FontSize = 16, TextColor = Text, PlaceholderColor = Color.FromArgb("#9AA39F"),
+            BackgroundColor = Colors.Transparent, Keyboard = keyboard ?? Keyboard.Default,
+        };
+        var box = new Border
+        {
+            Content = entry, Padding = new Thickness(10, 0), Stroke = Divider, StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 10 }, BackgroundColor = Colors.White,
+        };
+        return (box, entry);
     }
 
     /// <summary>A labelled text field.</summary>

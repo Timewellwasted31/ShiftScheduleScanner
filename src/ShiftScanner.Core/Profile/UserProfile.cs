@@ -15,7 +15,10 @@ public sealed class UserProfile
     public List<RoleMapping> Roles { get; set; } = new();
     /// <summary>Platform calendar id, chosen from the phone's list (Milestone 3).</summary>
     public string? TargetCalendarId { get; set; }
+    /// <summary>Reminders a set amount of time before each shift starts.</summary>
     public List<TimeSpan> Reminders { get; set; } = new();
+    /// <summary>Reminders at a clock time, on the day of the shift or some days before it.</summary>
+    public List<ClockReminder> ClockReminders { get; set; } = new();
     public string ShowAs { get; set; } = "busy";
     public string TimeZoneId { get; set; } = "America/Toronto";
     public List<string> NoShiftMarks { get; set; } = new();
@@ -68,6 +71,8 @@ public sealed class UserProfile
 }
 
 public sealed record RoleMapping(string Printed, string Label);
+/// <summary>"8:00 PM, the day before": <paramref name="DaysBefore"/> 0 is the day of the shift.</summary>
+public sealed record ClockReminder(int DaysBefore, TimeOnly Time);
 public sealed record HolidayName(int Month, int Day, string Name);
 
 /// <summary>

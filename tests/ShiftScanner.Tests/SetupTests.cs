@@ -131,6 +131,26 @@ public class SetupImageTests(ScannerFixture fx, ITestOutputHelper output) : ICla
         Assert.NotNull(p.MyRow);
         Assert.Contains("Shift Leader", p.RoleLabels.Keys);
         Assert.Equal(40.00m, p.ExampleWeek!.CalculatedNetHours);
+
+        // The on-photo confirmation views: a lit block, cut to it, with positions that map both ways.
+        var row = p.MyRow!.Value;
+        var crop = p.BoundsOf(p.FirstBand, p.LastBand, row, row);
+        using var view = p.RenderFocus([new FocusRange(p.FirstBand, p.LastBand, row, row)], crop).Image;
+        Assert.False(view.Empty());
+        Assert.True(view.Width <= 1400 && view.Width > view.Height);
+        var focus = p.RenderFocus([], crop);
+        using (focus.Image)
+        {
+            var centre = p.CellCentre(p.FirstBand + 2, row);
+            var there = focus.ToImage(centre);
+            var back = focus.ToPage(there.X, there.Y);
+            Assert.True(Math.Abs(back.X - centre.X) < 1 && Math.Abs(back.Y - centre.Y) < 1);
+            Assert.Equal((p.FirstBand + 2, row), p.CellAt(centre));
+        }
+        Assert.Null(p.CellAt(new Point2f(-5, -5)));
+        Assert.Equal(p.FirstBand + 1, p.NearestColumnLine(p.Grid.Corner(p.FirstBand + 1, row).X + 3));
+        Assert.Equal(row, p.NearestRowLine(p.Grid.Corner(p.FirstBand + 1, row).Y - 2));
+        Assert.Empty(p.CutOffNotes());
     }
 
     [SkippableFact]

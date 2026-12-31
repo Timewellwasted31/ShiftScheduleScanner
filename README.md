@@ -52,9 +52,11 @@ preview image to tap on.
 ## Android app
 
 `src/ShiftScanner.App` is the phone app (.NET MAUI, Android, arm64), built on the same `ShiftScanner.Core`.
-First-time setup: welcome → your name/employer/reminders → example photo (camera or gallery) → reading
-on the phone → "Is this your schedule?" (numbered preview, adjustable bounds, what was left out) → a few
-questions (date order, first day, your row, role labels, shift-name times or usual start time) → your
+First-time setup: welcome → about you (first, second, third and last name in separate boxes; employer;
+a reminder list with clock-time and "before the shift" entries; a changeable time zone) → example photo
+(camera or gallery) → reading on the phone → the checks, one question at a time on the photo itself:
+the part each question is about is lit and the rest dimmed (the table with draggable edges, names, days,
+total, your row, date order, the week's date, each role label, shift-name times or usual start) → your
 week as read → save. Then a home screen scans each new week. Everything stays on the phone: the manifest
 has no internet permission, only the camera.
 

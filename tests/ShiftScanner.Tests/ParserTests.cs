@@ -345,3 +345,46 @@ public class NameMatcherTests
     public void Rejects_other_people(string entered, string printed) =>
         Assert.True(NameMatcher.Score(entered, printed) < NameMatcher.Threshold);
 }
+
+public class ReminderTests
+{
+    private static DayResult Shift(DateOnly date) =>
+        new() { Date = date, Kind = DayKind.Shift, Start = new TimeOnly(9, 0), End = new TimeOnly(18, 0) };
+
+    [Fact]
+    public void Reminders_fire_before_the_shift_and_at_set_times()
+    {
+        var p = SampleProfile.Create();
+        p.Reminders.Clear();
+        p.Reminders.Add(TimeSpan.FromHours(1));
+        p.ClockReminders.Add(new(1, new TimeOnly(20, 0)));   // 8 pm the day before
+        p.ClockReminders.Add(new(0, new TimeOnly(7, 0)));    // 7 am the same day
+        p.ClockReminders.Add(new(0, new TimeOnly(12, 0)));   // after the shift has started: left out
+        var times = ShiftTimes.ReminderInstants(Shift(new DateOnly(2026, 11, 2)), p);
+        Assert.Equal(3, times.Count);
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 20, 0, 0, TimeSpan.FromHours(-5)), times[0]);
+        Assert.Equal(new DateTimeOffset(2026, 11, 2, 7, 0, 0, TimeSpan.FromHours(-5)), times[1]);
+        Assert.Equal(new DateTimeOffset(2026, 11, 2, 8, 0, 0, TimeSpan.FromHours(-5)), times[2]);
+    }
+
+    [Fact]
+    public void Changing_the_time_zone_moves_shifts_and_reminders()
+    {
+        var p = SampleProfile.Create();
+        p.TimeZoneId = "America/Vancouver";
+        var shift = ShiftTimes.Instants(Shift(new DateOnly(2026, 11, 2)), p)!.Value;
+        Assert.Equal(TimeSpan.FromHours(-8), shift.Start.Offset);
+        Assert.Equal(9, shift.Start.Hour);
+        Assert.Equal(TimeSpan.FromHours(-7), ShiftTimes.Instants(Shift(new DateOnly(2026, 10, 30)), p)!.Value.Start.Offset);
+    }
+
+    [Fact]
+    public void Clock_reminders_survive_saving()
+    {
+        var p = SampleProfile.Create();
+        p.ClockReminders.Add(new(7, new TimeOnly(18, 30)));
+        var back = UserProfile.FromJson(p.ToJson());
+        Assert.Equal(p.ClockReminders, back.ClockReminders);
+        Assert.Equal(p.Reminders, back.Reminders);
+    }
+}

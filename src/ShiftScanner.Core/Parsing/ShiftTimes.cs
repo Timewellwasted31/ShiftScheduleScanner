@@ -25,4 +25,19 @@ public static class ShiftTimes
         var tz = profile.TimeZone;
         return (ToInstant(day.Date, s, tz), ToInstant(day.EndsNextDay ? day.Date.AddDays(1) : day.Date, e, tz));
     }
+
+    /// <summary>
+    /// When each of the profile's reminders goes off for a shift, earliest first: the "before the shift"
+    /// amounts, and the clock-time ones in the profile's time zone. A clock reminder that would fall
+    /// after the shift has started is left out.
+    /// </summary>
+    public static IReadOnlyList<DateTimeOffset> ReminderInstants(DayResult day, UserProfile profile)
+    {
+        if (Instants(day, profile) is not { } shift) return [];
+        var tz = profile.TimeZone;
+        var all = profile.Reminders.Select(r => shift.Start - r)
+            .Concat(profile.ClockReminders.Select(c => ToInstant(day.Date.AddDays(-c.DaysBefore), c.Time, tz)))
+            .Where(t => t <= shift.Start);
+        return all.Distinct().Order().ToList();
+    }
 }

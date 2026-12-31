@@ -17,6 +17,8 @@ public sealed class App : Application
 {
     protected override Window CreateWindow(IActivationState? activationState)
     {
+        // The app draws its own light design; following the phone's dark mode left some controls unreadable.
+        UserAppTheme = AppTheme.Light;
         AppState.Current.Load();
         Page start = AppState.Current.IsSetUp ? new HomePage() : new WelcomePage();
         return new Window(new NavigationPage(start) { BarBackgroundColor = Ui.Primary, BarTextColor = Colors.White });

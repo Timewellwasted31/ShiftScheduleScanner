@@ -38,48 +38,6 @@ public sealed class WelcomePage : ContentPage
     }
 }
 
-/// <summary>Step 1: who you are.</summary>
-public sealed class ProfilePage : ContentPage
-{
-    public ProfilePage()
-    {
-        var s = AppState.Current;
-        var (nameView, name) = Field("Your name, as it's printed on the schedule", "e.g. Jordan Lee", s.Profile?.PrintedName ?? "",
-            "Any order works: \"Lee, Jordan\" or \"Jordan Lee\".");
-        var (empView, employer) = Field("Where you work", "e.g. Corner Market", s.Profile?.EmployerLabel ?? "", "Shown in your calendar: \"Corner Market Shift – CSR\".");
-        var tz = AppConfig.LocalIanaTimeZone();
-        var dayBefore = new CheckBox { IsChecked = true, Color = Primary };
-        var hourBefore = new CheckBox { IsChecked = true, Color = Primary };
-        View Check(CheckBox c, string text) => new HorizontalStackLayout { Spacing = 4, Children = { c, new Label { Text = text, FontSize = 15, TextColor = Text, VerticalOptions = LayoutOptions.Center } } };
-        var error = Small("", Warn);
-
-        Ui.Page(this, Stack(
-                Steps(1, 4, "You"),
-                Title("About you"),
-                nameView, empView,
-                Card(new VerticalStackLayout { Spacing = 4, Children = { Heading("Reminders"), Check(dayBefore, "1 day before each shift"), Check(hourBefore, "1 hour before each shift") } }),
-                Card(new VerticalStackLayout { Spacing = 2, Children = { Heading("Time zone"), Body(tz), Small("From this phone. Shifts follow daylight saving automatically.") } }),
-                error),
-            PrimaryButton("Next", async () =>
-            {
-                if (string.IsNullOrWhiteSpace(name.Text) || name.Text.Count(char.IsLetter) < 2)
-                {
-                    error.Text = "Enter your name so I can find your row.";
-                    return;
-                }
-                var p = s.Profile ?? AppConfig.NewProfile(name.Text.Trim(), "");
-                p.PrintedName = name.Text.Trim();
-                p.EmployerLabel = string.IsNullOrWhiteSpace(employer.Text) ? "Work" : employer.Text.Trim();
-                p.TimeZoneId = tz;
-                p.Reminders.Clear();
-                if (dayBefore.IsChecked) p.Reminders.Add(TimeSpan.FromDays(1));
-                if (hourBefore.IsChecked) p.Reminders.Add(TimeSpan.FromHours(1));
-                s.Profile = p;
-                await Navigation.PushAsync(new PhotoPage());
-            }));
-    }
-}
-
 /// <summary>Step 2: the example schedule photo.</summary>
 public sealed class PhotoPage : ContentPage
 {
@@ -178,10 +136,11 @@ public sealed class ReadingPage : ContentPage
             var ocr = await s.GetOcrAsync();
             if (_mode == Mode.Setup)
             {
+                s.Analyzer?.Forget();
                 s.Analyzer = new SetupAnalyzer(s.Profile!, ocr);
                 s.Proposal = await Task.Run(() => s.Analyzer.Analyze(s.Photo!));
                 cts.Cancel();
-                await Navigation.PushAsync(new LayoutPage());
+                await Navigation.PushAsync(new ConfirmPage());
             }
             else
             {
