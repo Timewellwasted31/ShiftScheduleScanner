@@ -5,6 +5,8 @@
          (on Windows that only compiles the code; packaging an iPhone app needs a Mac with Xcode). -->
     <TargetFrameworks>net10.0-android</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludeIos)' == 'true' Or $([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+    <!-- The cloud Mac has no Android tools: -p:IosOnly=true builds the iPhone target alone. -->
+    <TargetFrameworks Condition="'$(IosOnly)' == 'true'">net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>

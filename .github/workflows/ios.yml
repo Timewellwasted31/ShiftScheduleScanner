@@ -36,7 +36,7 @@ jobs:
       - name: Build the app (unsigned)
         run: >
           dotnet publish src/ShiftScanner.App/ShiftScanner.App.csproj
-          -f net10.0-ios -c Release -r ios-arm64 -p:TargetFrameworks=net10.0-ios
+          -f net10.0-ios -c Release -r ios-arm64 -p:IosOnly=true
           -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false
           -p:BuildIpa=false -o out/ios
 
