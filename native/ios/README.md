@@ -9,5 +9,5 @@ It can only be built on a Mac with Xcode and CMake: run `native/ios/build.sh`. T
 the result up automatically when it exists. The GitHub Actions workflow `.github/workflows/ios.yml`
 does both steps on a cloud Mac and produces an unsigned `.ipa`.
 
-**Status: not yet built or run.** This script and the iPhone app code compile-check on Windows but
-have never been built on a Mac or started on an iPhone.
+**Status:** built by the workflow on GitHub's macOS 26 image (default Xcode 26) and embedded in the
+app as `Frameworks/OpenCvSharpExtern.framework`. Not yet run on an iPhone.

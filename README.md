@@ -98,19 +98,19 @@ must be scanned again before it can be texted.
 The format is plain text and platform-neutral (all of it is in the core library). iOS does not let any
 app read incoming texts, so the iPhone build receives a week by paste, never automatically.
 
-### iPhone (in progress, never run)
+### iPhone (builds, not yet run on a phone)
 
-The app project has an iPhone target (`net10.0-ios26.0`), added on a Mac or with `-p:IncludeIos=true`. It
-shares every screen and the whole reading pipeline with Android; the platform pieces are in
+The app project has an iPhone target (`net10.0-ios26.0`), added on a Mac or with `-p:IncludeIos=true`.
+It shares every screen and the whole reading pipeline with Android; the platform pieces are in
 `Platforms/iOS`: the calendar through EventKit, permission texts in `Info.plist`, and paste-in for shift
 texts. The same Tesseract engine is used (`TesseractOcrMaui` ships iOS code). The OpenCvSharp native
-library must be built on a Mac (`native/ios/build.sh`), and `.github/workflows/ios.yml` builds it and an
-unsigned `.ipa` on a cloud Mac.
+library is built on a Mac (`native/ios/build.sh`).
 
-State: the iPhone target compiles on Windows (`dotnet build -f net10.0-ios26.0 -p:IncludeIos=true
--p:IsMacEnabled=false`). Nothing has been built on a Mac, packaged, installed or run on an iPhone yet.
-Installing on an iPhone also needs Apple signing (an Apple Developer account, or weekly re-signing
-with a free Apple ID).
+`.github/workflows/ios.yml` builds both on a GitHub Mac (macOS 26, default Xcode 26) and keeps an
+unsigned `.ipa` as the run's artifact. That build succeeds; the `.ipa` contains the app, the OpenCV
+framework, Tesseract and the English model. It has not been installed or started on an iPhone yet, so
+everything at run time (camera, text reading, calendar, swipes) is untested. Installing needs Apple
+signing: see `docs/INSTALL-IPHONE.md` for the free weekly route.
 
 The app goes online for one thing only: once a day it asks the project's public release page for the
 newest version number (`UpdateService`: one request that follows no redirect and reads the version from
