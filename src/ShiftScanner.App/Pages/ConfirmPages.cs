@@ -65,14 +65,14 @@ public sealed class WeekPage : ContentPage
             setup ? Small(total) : new BoxView { HeightRequest = 0 },
             Card(flagStack, background: flags.Count == 0 ? OkSoft : WarnSoft, stroke: flags.Count == 0 ? OkSoft : WarnSoft));
         if (!setup && saved is not null) content.Children.Add(_calendarCard);
-        if (!setup && saved is not null && s.Profile!.KeepCoworkerShifts)
+        if (!setup && saved is not null && (s.Profile!.KeepCoworkerShifts || s.Profile.Followers.Count > 0))
         {
             content.Children.Add(_coworkerCard);
             _coworkerCard.GestureRecognizers.Add(new TapGestureRecognizer
             {
                 Command = new Command(async () =>
                 {
-                    if (s.Coworkers.Load(week.WeekStart).Count > 0) await Navigation.PushAsync(new CoworkersPage(week));
+                    if (s.Profile!.KeepCoworkerShifts && s.Coworkers.Load(week.WeekStart).Count > 0) await Navigation.PushAsync(new CoworkersPage(week));
                 }),
             });
         }
@@ -107,10 +107,11 @@ public sealed class WeekPage : ContentPage
     private void ShowCoworkers()
     {
         var s = AppState.Current;
-        if (_saved is null || !s.Profile!.KeepCoworkerShifts) return;
+        var followers = s.Profile!.Followers;
+        if (_saved is null || !(s.Profile.KeepCoworkerShifts || followers.Count > 0)) return;
         var reading = s.CoworkerWeekBeingRead == _week.WeekStart && !s.CoworkerTask.IsCompleted;
         var rows = s.Coworkers.Load(_week.WeekStart);
-        _coworkerCard.Content = new VerticalStackLayout
+        var card = new VerticalStackLayout
         {
             Spacing = 4,
             Children =
@@ -118,9 +119,27 @@ public sealed class WeekPage : ContentPage
                 Heading("Coworkers"),
                 Small(reading ? "Reading the other rows in the background…"
                     : rows.Count == 0 ? "No coworker shifts are stored for this week."
+                    : !s.Profile.KeepCoworkerShifts ? "Only the people you text were read."
                     : $"{rows.Count} people · {rows.Sum(r => r.Days.Count(d => d.IsShift))} shifts stored on this phone. Tap to see who's working.", Text),
             },
         };
+        _coworkerCard.Content = card;
+        // People who showed their code: a text with their shifts, opened in the phone's texting app.
+        foreach (var f in reading ? [] : followers)
+        {
+            var first = f.Name.Contains(',') ? f.Name[(f.Name.IndexOf(',') + 1)..].Trim().Split(' ')[0] : f.Name.Split(' ')[0];
+            if (!_saved.TextReadyFor.Contains(f.Phone))
+                card.Children.Add(Small($"{first} was added after this week was scanned. Scan it again to text them.", Text));
+            else if (ShiftScanner.Core.Sharing.ShiftMessage.RowFor(f, rows) is not { } row)
+                card.Children.Add(Small($"{f.Name} isn't on this schedule, so there is nothing to text.", Text));
+            else
+                card.Children.Add(SecondaryButton($"Text {first} their shifts", async () =>
+                {
+                    var body = ShiftScanner.Core.Sharing.ShiftMessage.Compose(_week.WeekStart, row);
+                    try { await Sms.Default.ComposeAsync(new SmsMessage(body, f.Phone)); }
+                    catch (Exception) { await DisplayAlert("Text message", "This phone has no texting app to open.", "OK"); }
+                }));
+        }
         if (reading)
             _ = s.CoworkerTask.ContinueWith(_ => MainThread.BeginInvokeOnMainThread(ShowCoworkers));
     }

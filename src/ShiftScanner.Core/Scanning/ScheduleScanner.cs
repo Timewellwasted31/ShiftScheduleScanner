@@ -21,6 +21,8 @@ public sealed class ScanResult
     /// <summary>What <see cref="ScheduleScanner.ReadCoworkers"/> needs to read the other rows; never stored.</summary>
     internal ColumnLayout? Layout { get; init; }
     internal double? PrintHeight { get; init; }
+    internal Mat? HMask { get; init; }
+    internal Mat? VMask { get; init; }
     internal List<(int Row, string Text)> NameRows { get; init; } = new();
 }
 
@@ -155,7 +157,7 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
         var result = new ScanResult
         {
             Week = week, Reading = reading, FlatPage = page, Grid = grid, RowIndex = row, NameMatchScore = score,
-            Layout = layout, PrintHeight = printHeight, NameRows = _nameRows,
+            Layout = layout, PrintHeight = printHeight, NameRows = _nameRows, HMask = hm.Clone(), VMask = vm.Clone(),
         };
         result.RowCrops.AddRange(crops);
         return result;
@@ -184,7 +186,11 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
     /// mark comes back as unreadable rather than guessed. Nothing is flagged or confirmed; these are for
     /// reference only and never go to the calendar.
     /// </summary>
-    public IReadOnlyList<Storage.CoworkerRow> ReadCoworkers(ScanResult scan, CancellationToken cancel = default)
+    /// <param name="include">Which printed names to read; all when null.</param>
+    /// <param name="careful">Names read to the same standard as the user's own row (two reads per cell, and
+    /// anything flagged for a decision comes back unreadable): people who will be sent what is read.</param>
+    public IReadOnlyList<Storage.CoworkerRow> ReadCoworkers(ScanResult scan, CancellationToken cancel = default,
+        Func<string, bool>? include = null, Func<string, bool>? careful = null)
     {
         var rows = new List<Storage.CoworkerRow>();
         if (scan is not { FlatPage: { } page, Grid: { } grid, Layout: { } layout, RowIndex: { } mine } || scan.Week.Days.Count != 7) return rows;
@@ -193,17 +199,22 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
         {
             if (r == mine) continue;
             var name = System.Text.RegularExpressions.Regex.Replace(NameMatcher.PrintedName(text), @"\s+", " ").Trim(' ', ',', '.', '|', '_', '-');
-            if (name.Count(char.IsLetter) < 3) continue;
+            if (name.Count(char.IsLetter) < 3 || include?.Invoke(name) == false) continue;
+            var twice = careful?.Invoke(name) == true;
             var days = new Storage.CoworkerDay[7];
             for (var d = 0; d < 7; d++)
             {
                 cancel.ThrowIfCancellationRequested();
                 if (layout.DayBands[d] is null) { days[d] = Storage.CoworkerDay.Unreadable; continue; }
-                var cell = ReadDay(page, grid, layout, d, r, scan.PrintHeight, secondRead: false);
+                var cell = ReadDay(page, grid, layout, d, r, scan.PrintHeight, secondRead: twice);
                 if (!cell.Hints.HasInk) continue;
-                var (day, _) = parser.Parse(scan.Week.Days[d].Date, d, cell, null, null);
+                if (twice && !GridCompleteness.IsComplete(grid, scan.HMask!, scan.VMask!, layout.DayBands[d]!.Value, r))
+                    cell = cell with { Hints = cell.Hints with { CutOff = true } };
+                var (day, flags) = parser.Parse(scan.Week.Days[d].Date, d, cell, scan.Reading.ColumnNotes[d], null);
+                var doubtful = twice && flags.Any(f => f.Severity == FlagSeverity.NeedsDecision);
                 days[d] = day.Kind switch
                 {
+                    _ when doubtful => Storage.CoworkerDay.Unreadable,
                     DayKind.Shift when day is { Start: { } s, End: { } e } => new Storage.CoworkerDay(s, e),
                     DayKind.Unresolved => Storage.CoworkerDay.Unreadable,
                     _ => Storage.CoworkerDay.None,

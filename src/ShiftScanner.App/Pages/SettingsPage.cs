@@ -68,6 +68,18 @@ public sealed class SettingsPage : ContentPage
             [connected ? $"Shifts go to \"{p.TargetCalendarName}\"." : "No calendar is connected."],
             connected ? "Change the calendar" : "Connect a calendar", () => Navigation.PushAsync(new CalendarPage())));
 
+        // Shifts by text, between two people who both have the app.
+        _body.Children.Add(Tappable("Get your shifts by text",
+        [
+            "Show your code to a coworker who has this app. Each time they scan the schedule, they can text you your shifts.",
+        ], "Show my code", () => Navigation.PushAsync(new MyCodePage())));
+        var followers = p.Followers;
+        _body.Children.Add(Tappable("Text coworkers their shifts",
+        [
+            followers.Count == 0 ? "Nobody yet. Scan a coworker's code to add them."
+                : "After each scan you can text: " + string.Join("; ", followers.Select(f => f.Name)) + ".",
+        ], followers.Count == 0 ? "Scan a coworker's code" : "Add or remove people", () => Navigation.PushAsync(new FollowersPage())));
+
         // Coworkers' shifts.
         var weeks = s.Coworkers.Weeks().Count;
         var size = s.Coworkers.SizeBytes;

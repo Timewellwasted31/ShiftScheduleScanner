@@ -150,7 +150,7 @@ public sealed class ReadingPage : ContentPage
                 cts.Cancel();
                 // A week that was read is kept in the history; a photo that couldn't be read is only shown.
                 var saved = result.Week.Days.Count == 7 ? s.Weeks.Save(result.Week, DateTime.Now) : null;
-                if (saved is not null && s.Profile!.KeepCoworkerShifts) s.StartCoworkerRead(scanner, result);
+                if (saved is not null && (s.Profile!.KeepCoworkerShifts || s.Profile.Followers.Count > 0)) s.StartCoworkerRead(scanner, result, saved);
                 await Navigation.PushAsync(new WeekPage(result.Week, setup: false, saved));
             }
             Navigation.RemovePage(this);

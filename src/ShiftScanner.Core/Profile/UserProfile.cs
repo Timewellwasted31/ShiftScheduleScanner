@@ -28,6 +28,10 @@ public sealed class UserProfile
     public bool ConflictCheck { get; set; } = true;
     /// <summary>Also read and keep coworkers' shift times from each scanned schedule (on the device only).</summary>
     public bool KeepCoworkerShifts { get; set; } = true;
+    /// <summary>The user's own mobile number, only used to make the code a coworker scans to text them their shifts.</summary>
+    public string? MyPhone { get; set; }
+    /// <summary>Coworkers who showed their code and asked to be texted their shifts after each scan.</summary>
+    public List<Sharing.Follower> Followers { get; set; } = new();
     /// <summary>Role that a green highlight hints at. The printed role always wins.</summary>
     public string HighlightRole { get; set; } = "Shift Leader";
     /// <summary>Fixed-date holiday names used to tag shifts and recognise closed-day writing.</summary>

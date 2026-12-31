@@ -43,6 +43,13 @@ switch (args[0])
         if (args.Length > 1) File.WriteAllText(args[1], json); else Console.WriteLine(json);
         return 0;
     }
+    case "qr":   // testing: write a share code picture — qr "Last, First" 5551234567 out.png
+    {
+        if (args.Length < 4) { Console.Error.WriteLine("qr needs a name, a phone number and an output file"); return 2; }
+        using var code = ShiftScanner.Core.Sharing.QrCode.Render(new ShiftScanner.Core.Sharing.ShareCode(args[1], args[2]).ToText());
+        OpenCvSharp.Cv2.ImWrite(args[3], code);
+        return 0;
+    }
     case "setup":
         return RunSetup(args, Opt);
     case "scan":

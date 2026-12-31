@@ -8,6 +8,7 @@ The repository and the Android app include or link these components. Each stays 
 | Tesseract OCR and Leptonica | Windows: `Tesseract` NuGet package; Android: `TesseractOcrMaui` | Apache 2.0 / BSD 2-clause |
 | OpenCV 4.14 | built into `native/android/arm64-v8a/libOpenCvSharpExtern.so` | Apache 2.0 |
 | OpenCvSharp | NuGet package and the wrapper sources compiled into the same `.so` | Apache 2.0 |
+| ZXing.Net | NuGet package; makes and reads the QR share code, on the device | Apache 2.0 |
 | .NET and .NET MAUI | runtime and UI framework in the app | MIT |
 
 How the Android native library was built is in `native/android/README.md`.

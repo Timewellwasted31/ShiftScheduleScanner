@@ -75,6 +75,14 @@ Calendar and other calendar apps all display: the user picks one of the phone's 
 that never leaves the phone. Only days read as a shift are added; a day that still needs a decision is
 held back. Scanning a week again replaces the events the app added for it and touches nothing else.
 
+**Shifts by text (optional).** A user can show a QR code (Profile › Show my code) holding only their
+printed name and mobile number. A coworker with the app photographs it once; the code is read on the
+device (ZXing.Net). After each scan, that coworker's week screen offers "Text <name> their shifts", which
+opens the phone's own texting app with the message filled in; the user presses send. The app has no
+SMS permission and sends nothing itself. A followed person's row is read twice, like the user's own,
+and a day that is flagged is sent as "couldn't be read". A week scanned before the person was added
+must be scanned again before it can be texted.
+
 The app itself never goes online: the manifest has no internet permission, only camera and calendar.
 If the chosen calendar belongs to an online account, the phone's own account sync carries the events there.
 

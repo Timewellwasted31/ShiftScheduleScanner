@@ -107,6 +107,21 @@ public class ImageTests(ScannerFixture fx, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public void A_followers_row_is_read_alone_and_to_the_careful_standard()
+    {
+        var scan = fx.Scanner.Scan(Path.Combine(fx.SyntheticDir, ExpectedWeeks.All[0].Id + ".jpg"));
+        var quick = fx.Scanner.ReadCoworkers(scan).Single(r => r.Name.EndsWith("Sample D"));
+        bool IsD(string name) => name.EndsWith("Sample D");
+        var rows = fx.Scanner.ReadCoworkers(scan, include: IsD, careful: IsD);
+        var d = Assert.Single(rows);
+        output.WriteLine(string.Join(" | ", d.Days.Select(x => x.IsShift ? $"{x.Start:H:mm}-{x.End:H:mm}" : x.Unread ? "?" : "-")));
+        // Careful reading may hold a day back as unreadable, but never gives a different time.
+        for (var i = 0; i < 7; i++)
+            Assert.True(d.Days[i].Unread || d.Days[i] == quick.Days[i], $"day {i}: {d.Days[i]} vs {quick.Days[i]}");
+        Assert.True(d.Days.Count(x => x.IsShift) >= 4);
+    }
+
+    [Fact]
     public void Edge_cases_are_flagged_not_guessed()
     {
         var cases = SyntheticSchedule.GenerateEdgeCases(fx.EdgeDir).ToDictionary(c => c.Case);

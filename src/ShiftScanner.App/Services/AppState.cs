@@ -24,16 +24,22 @@ public sealed class AppState
     public DateOnly? CoworkerWeekBeingRead { get; private set; }
 
     /// <summary>Reads and stores the coworkers' rows of a finished scan in the background.</summary>
-    public void StartCoworkerRead(ShiftScanner.Core.Scanning.ScheduleScanner scanner, ShiftScanner.Core.Scanning.ScanResult scan)
+    public void StartCoworkerRead(ShiftScanner.Core.Scanning.ScheduleScanner scanner, ShiftScanner.Core.Scanning.ScanResult scan, SavedWeek saved)
     {
         var week = scan.Week.WeekStart;
+        var keepAll = Profile!.KeepCoworkerShifts;
+        var followers = Profile.Followers.ToList();
+        // People who will be texted what is read get the same two-read standard as the user's own row.
+        bool IsFollower(string printed) => followers.Any(f => ShiftScanner.Core.Parsing.NameMatcher.Score(f.Name, printed) >= ShiftScanner.Core.Parsing.NameMatcher.Threshold);
         CoworkerWeekBeingRead = week;
         CoworkerTask = Task.Run(() =>
         {
             try
             {
-                var rows = scanner.ReadCoworkers(scan);
-                if (Profile?.KeepCoworkerShifts == true) Coworkers.Save(week, rows);
+                var rows = scanner.ReadCoworkers(scan, default, keepAll ? null : IsFollower, IsFollower);
+                Coworkers.Save(week, rows);
+                saved.TextReadyFor = followers.Select(f => f.Phone).ToList();
+                Weeks.Save(saved);
             }
             catch (Exception) { /* the user's own week is already saved; coworkers are optional */ }
             finally { CoworkerWeekBeingRead = null; }
@@ -92,6 +98,13 @@ public sealed class AppState
         Photo = Cv2.ImRead(path, ImreadModes.Color);
         PhotoPath = path;
         return !Photo.Empty();
+    }
+
+    /// <summary>Lossless, for pictures with hard edges (the share code).</summary>
+    public static ImageSource ToPng(Mat mat)
+    {
+        Cv2.ImEncode(".png", mat, out var bytes);
+        return ImageSource.FromStream(() => new MemoryStream(bytes));
     }
 
     public static ImageSource ToImage(Mat mat)

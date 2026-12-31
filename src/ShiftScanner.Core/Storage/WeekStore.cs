@@ -15,6 +15,11 @@ public sealed class SavedWeek
     public DateTime? AddedToCalendarAt { get; set; }
     /// <summary>Calendar event id per day ("yyyy-MM-dd"), so a re-scan replaces its own events and nothing else.</summary>
     public Dictionary<string, long> EventIds { get; set; } = new();
+    /// <summary>
+    /// Phone numbers of the followers whose rows were read to the careful standard in this scan. Only
+    /// they are offered a text for this week; someone added later needs the week scanned again.
+    /// </summary>
+    public List<string> TextReadyFor { get; set; } = new();
 
     [JsonIgnore] public int ShiftCount => Week.Days.Count(d => d.Kind == DayKind.Shift);
     [JsonIgnore] public bool InCalendar => AddedToCalendarAt is not null;

@@ -3,6 +3,8 @@ using ShiftScanner.Core.Parsing;
 using ShiftScanner.Core.Profile;
 using ShiftScanner.Core.Storage;
 using ShiftScanner.Core.Calendar;
+using ShiftScanner.Core.Sharing;
+using OpenCvSharp;
 using ShiftScanner.Samples;
 
 namespace ShiftScanner.Tests;
@@ -554,5 +556,55 @@ public class NextShiftTests
 
         Assert.Equal(new DateOnly(2027, 1, 11), NextShift.Find(weeks, Profile, At(7, 0))!.Day.Date);
         Assert.Null(NextShift.Find(weeks, Profile, At(11, 17)));
+    }
+}
+
+public class ShareCodeTests
+{
+    [Fact]
+    public void A_share_code_survives_being_photographed()
+    {
+        var code = new ShareCode("Employee, Sample B", "+1 (555) 010-2030");
+        Assert.Equal("+15550102030", ShareCode.TryParse(code.ToText())!.Phone);
+        using var qr = QrCode.Render(code.ToText());
+        Assert.Equal(code.ToText(), QrCode.Read(qr));
+
+        // As a phone would see it: small in a larger grey picture, turned, at an angle, slightly blurred.
+        using var scene = new Mat(1600, 1200, MatType.CV_8UC3, new Scalar(70, 80, 90));
+        using var colour = new Mat();
+        Cv2.CvtColor(qr, colour, ColorConversionCodes.GRAY2BGR);
+        var src = new[] { new Point2f(0, 0), new Point2f(qr.Width, 0), new Point2f(qr.Width, qr.Height), new Point2f(0, qr.Height) };
+        var dst = new[] { new Point2f(330, 420), new Point2f(880, 470), new Point2f(840, 1010), new Point2f(300, 930) };
+        using var m = Cv2.GetPerspectiveTransform(src, dst);
+        Cv2.WarpPerspective(colour, scene, m, scene.Size(), InterpolationFlags.Linear, BorderTypes.Transparent);
+        Cv2.GaussianBlur(scene, scene, new Size(5, 5), 0);
+        var read = ShareCode.TryParse(QrCode.Read(scene));
+        Assert.Equal(new ShareCode("Employee, Sample B", "+15550102030"), read);
+
+        using var blank = new Mat(600, 600, MatType.CV_8UC3, Scalar.White);
+        Assert.Null(QrCode.Read(blank));
+        Assert.Null(ShareCode.TryParse("https://example.com"));
+        Assert.Null(ShareCode.TryParse("SHIFTSCAN1"+(char)10+"Someone"+(char)10+"12"));
+    }
+
+    [Fact]
+    public void The_text_lists_shifts_and_says_what_could_not_be_read()
+    {
+        var days = new CoworkerDay[7];
+        days[1] = new CoworkerDay(new TimeOnly(9, 30), new TimeOnly(14, 30));
+        days[3] = CoworkerDay.Unreadable;
+        days[5] = new CoworkerDay(new TimeOnly(13, 0), new TimeOnly(21, 0));
+        var rows = new[] { new CoworkerRow("Employee, Sample A", new CoworkerDay[7]), new CoworkerRow("Employee, Sample B", days) };
+        var row = ShiftMessage.RowFor(new Follower("Employee, Sample B", "5550102030"), rows)!;
+        Assert.Same(rows[1], row);
+        Assert.Null(ShiftMessage.RowFor(new Follower("Nobody, Else", "5550102030"), rows));
+
+        var text = ShiftMessage.Compose(new DateOnly(2027, 1, 3), row);
+        Assert.Contains("week of Jan 3", text);
+        Assert.Contains("Mon Jan 4: 9:30 AM - 2:30 PM", text);
+        Assert.Contains("Wed Jan 6: couldn't be read", text);
+        Assert.Contains("Fri Jan 8: 1 PM - 9 PM", text);
+        Assert.DoesNotContain("Sun Jan 3", text);
+        Assert.Contains("No shifts are printed", ShiftMessage.Compose(new DateOnly(2027, 1, 3), rows[0]));
     }
 }
