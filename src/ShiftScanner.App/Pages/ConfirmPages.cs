@@ -1,17 +1,25 @@
 using Microsoft.Maui.Controls.Shapes;
 using ShiftScanner.App.Services;
+using ShiftScanner.Core.Calendar;
 using ShiftScanner.Core.Model;
-using ShiftScanner.Core.Parsing;
 using ShiftScanner.Core.Setup;
+using ShiftScanner.Core.Storage;
 using static ShiftScanner.App.Services.Ui;
 
 namespace ShiftScanner.App.Pages;
 
-/// <summary>A week as read: the setup example (before saving) or a weekly scan.</summary>
+/// <summary>A week as read: the setup example (before saving), a new scan, or one from the history.</summary>
 public sealed class WeekPage : ContentPage
 {
-    public WeekPage(WeekResult week, bool setup)
+    private readonly WeekResult _week;
+    private readonly SavedWeek? _saved;
+    private readonly Border _calendarCard = Card(new VerticalStackLayout());
+    private readonly VerticalStackLayout _bottom = new() { Spacing = 2 };
+
+    public WeekPage(WeekResult week, bool setup, SavedWeek? saved = null)
     {
+        _week = week;
+        _saved = saved;
         var s = AppState.Current;
         var list = new VerticalStackLayout { Spacing = 0 };
         foreach (var d in week.Days)
@@ -33,8 +41,7 @@ public sealed class WeekPage : ContentPage
             row.Add(new VerticalStackLayout { Children = { new Label { Text = d.Date.ToString("ddd"), FontAttributes = FontAttributes.Bold, TextColor = Text, FontSize = 16 }, Small(d.Date.ToString("MMM d")) } }, 0, 0);
             row.Add(new Label { Text = what, TextColor = color, FontSize = 16, VerticalOptions = LayoutOptions.Center }, 1, 0);
             if (role.Length > 0)
-                row.Add(new Border { BackgroundColor = OkSoft, StrokeThickness = 0, Padding = new Thickness(10, 4), StrokeShape = new RoundRectangle { CornerRadius = 12 }, VerticalOptions = LayoutOptions.Center,
-                                     Content = new Label { Text = role, TextColor = Primary, FontSize = 13, FontAttributes = FontAttributes.Bold } }, 2, 0);
+                row.Add(Chip(role, OkSoft, Primary), 2, 0);
             list.Children.Add(row);
             list.Children.Add(new BoxView { HeightRequest = 1, Color = Divider });
         }
@@ -49,71 +56,220 @@ public sealed class WeekPage : ContentPage
             ? $"Printed total {ph:0.##} h · I count {week.CalculatedNetHours:0.##} h"
             : $"I count {week.CalculatedNetHours:0.##} h";
 
-        Ui.Page(this, Stack(
-                setup ? Steps(4, 4, "Your week") : Small("THIS WEEK", Primary),
-                Title(setup ? "Here's your week" : $"Week of {week.WeekStart:MMM d}"),
-                Body(setup ? "As I read it from your photo. If it's right, I'll remember how to read your schedule." : total, Muted),
-                Card(list, stroke: Divider),
-                setup ? Small(total) : new BoxView { HeightRequest = 0 },
-                Card(flagStack, background: flags.Count == 0 ? OkSoft : WarnSoft, stroke: flags.Count == 0 ? OkSoft : WarnSoft)),
-            setup
-                ? PrimaryButton("Save my setup", async () =>
-                {
-                    var p = s.Proposal!;
-                    s.Template = p.BuildTemplate();
-                    s.Config.Save(s.Profile!);
-                    s.Config.Save(s.Template);
-                    s.Analyzer?.Forget();   // nothing read from other rows outlives setup
-                    s.Analyzer = null;
-                    Application.Current!.Windows[0].Page = new NavigationPage(new HomePage(justSetUp: true));
-                    await Task.CompletedTask;
-                })
-                : PrimaryButton("Done", () => Navigation.PopToRootAsync()),
-            setup ? SecondaryButton("Something's wrong", () => Navigation.PopAsync()) : new BoxView { HeightRequest = 0 });
+        var content = Stack(
+            setup ? Steps(4, 4, "Your week") : Small("YOUR WEEK", Primary),
+            Title(setup ? "Here's your week" : week.Days.Count > 0 ? $"Week of {week.WeekStart:MMM d}" : "Couldn't read this photo"),
+            Body(setup ? "As I read it from your photo. If it's right, I'll remember how to read your schedule." : total, Muted),
+            Card(list, stroke: Divider),
+            setup ? Small(total) : new BoxView { HeightRequest = 0 },
+            Card(flagStack, background: flags.Count == 0 ? OkSoft : WarnSoft, stroke: flags.Count == 0 ? OkSoft : WarnSoft));
+        if (!setup && saved is not null) content.Children.Add(_calendarCard);
+
+        if (setup)
+        {
+            _bottom.Children.Add(PrimaryButton("Save my setup", async () =>
+            {
+                var p = s.Proposal!;
+                s.Template = p.BuildTemplate();
+                s.Config.Save(s.Profile!);
+                s.Config.Save(s.Template);
+                if (week.Days.Count == 7) s.Weeks.Save(week, DateTime.Now);   // the example is a real week: keep it in the history
+                s.Analyzer?.Forget();   // nothing read from other rows outlives setup
+                s.Analyzer = null;
+                Application.Current!.Windows[0].Page = new NavigationPage(new HomePage(justSetUp: true));
+                await Task.CompletedTask;
+            }));
+            _bottom.Children.Add(SecondaryButton("Something's wrong", () => Navigation.PopAsync()));
+        }
+        Ui.Page(this, content, _bottom);
+        if (!setup) ShowCalendar();
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        if (_saved is not null) ShowCalendar();   // the calendar may have been connected on another screen
+    }
+
+    private static Border Chip(string text, Color background, Color ink) => new()
+    {
+        BackgroundColor = background, StrokeThickness = 0, Padding = new Thickness(10, 4), StrokeShape = new RoundRectangle { CornerRadius = 12 },
+        VerticalOptions = LayoutOptions.Center, Content = new Label { Text = text, TextColor = ink, FontSize = 13, FontAttributes = FontAttributes.Bold },
+    };
+
+    // ---- calendar ----
+
+    private void ShowCalendar()
+    {
+        var s = AppState.Current;
+        _bottom.Children.Clear();
+        if (_saved is null)
+        {
+            _bottom.Children.Add(PrimaryButton("Done", () => Navigation.PopToRootAsync()));
+            return;
+        }
+        var shifts = CalendarPlanner.Plan(_week, s.Profile!).Count;
+        var held = CalendarPlanner.HeldBack(_week);
+        var connected = s.Profile!.TargetCalendarId is not null;
+        var lines = new VerticalStackLayout { Spacing = 4, Children = { Heading(_saved.InCalendar ? "✓ In your calendar" : "Calendar") } };
+        lines.Children.Add(Small(
+            _saved.InCalendar ? $"{_saved.EventIds.Count} shift(s) in \"{_saved.CalendarName}\", added {_saved.AddedToCalendarAt:MMM d, h:mm tt}."
+            : !connected ? "No calendar is connected yet."
+            : shifts == 0 ? "This week has no shifts to add."
+            : $"{shifts} shift(s) ready to add to \"{s.Profile.TargetCalendarName}\".", Text));
+        if (held.Count > 0)
+            lines.Children.Add(Small($"{string.Join(", ", held.Select(d => d.ToString("ddd")))} need{(held.Count == 1 ? "s" : "")} a look and won't be added.", Warn));
+        _calendarCard.Content = lines;
+        _calendarCard.BackgroundColor = _saved.InCalendar ? OkSoft : CardColor;
+        _calendarCard.Stroke = _saved.InCalendar ? OkSoft : Divider;
+
+        if (!connected)
+            _bottom.Children.Add(PrimaryButton("Connect a calendar", () => Navigation.PushAsync(new CalendarPage())));
+        else if (shifts > 0)
+            _bottom.Children.Add(PrimaryButton(_saved.InCalendar ? "Update the calendar" : $"Add {shifts} shift(s) to my calendar", AddToCalendar));
+        _bottom.Children.Add(SecondaryButton("Done", () => Navigation.PopToRootAsync()));
+        if (_saved.EventIds.Count > 0)
+            _bottom.Children.Add(TextButton("Remove these from my calendar", async () =>
+            {
+                if (!await CalendarService.EnsurePermissionAsync()) return;
+                await Task.Run(() => CalendarService.Remove(_saved));
+                s.Weeks.Save(_saved);
+                ShowCalendar();
+            }));
+    }
+
+    private async Task AddToCalendar()
+    {
+        var s = AppState.Current;
+        if (!await CalendarService.EnsurePermissionAsync())
+        {
+            await DisplayAlert("Calendar", "Calendar access wasn't allowed, so nothing was added.", "OK");
+            return;
+        }
+        try
+        {
+            var calendar = (await Task.Run(CalendarService.List)).FirstOrDefault(c => c.Id == s.Profile!.TargetCalendarId);
+            if (calendar is null)
+            {
+                await DisplayAlert("Calendar", "The calendar you connected isn't on this phone any more. Pick one again.", "OK");
+                await Navigation.PushAsync(new CalendarPage());
+                return;
+            }
+            var events = CalendarPlanner.Plan(_week, s.Profile!);
+            await Task.Run(() => CalendarService.Write(_saved!, events, calendar, s.Profile!.TimeZoneId));
+            s.Weeks.Save(_saved!);
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert("Calendar", "The shifts couldn't be added: " + ex.Message, "OK");
+        }
+        ShowCalendar();
     }
 }
 
-/// <summary>After setup: scan each week's schedule.</summary>
+/// <summary>After setup: scan each week's schedule, see the weeks already scanned, and the calendar connection.</summary>
 public sealed class HomePage : ContentPage
 {
+    private readonly bool _justSetUp;
+    private readonly VerticalStackLayout _body = new() { Spacing = 14 };
+
     public HomePage(bool justSetUp = false)
+    {
+        _justSetUp = justSetUp;
+        Ui.Page(this, _body,
+            PrimaryButton("Scan this week's schedule", () => Pick(true)),
+            SecondaryButton("Choose a photo", () => Pick(false)));
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        Fill();
+    }
+
+    private void Fill()
     {
         var s = AppState.Current;
         var t = s.Template!;
-        var first = s.Profile!.PrintedName.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries) is { Length: > 1 } parts && s.Profile.PrintedName.Contains(',') ? parts[1] : s.Profile.PrintedName.Split(' ')[0];
+        var profile = s.Profile!;
+        var first = profile.PrintedName.Contains(',')
+            ? profile.PrintedName[(profile.PrintedName.IndexOf(',') + 1)..].Trim().Split(' ')[0]
+            : profile.PrintedName.Split(' ')[0];
+        _body.Children.Clear();
+        _body.Children.Add(new BoxView { HeightRequest = 8, Color = Colors.Transparent });
+        if (_justSetUp)
+            _body.Children.Add(Card(new VerticalStackLayout { Spacing = 4, Children = { Heading("✓ You're set up"), Small("From now on, just photograph each new week.", Text) } }, OkSoft, OkSoft));
+        _body.Children.Add(Title($"Hi {first}"));
+
+        // Calendar connection.
+        var connected = profile.TargetCalendarId is not null;
+        var calendar = Card(new VerticalStackLayout
+        {
+            Spacing = 2,
+            Children =
+            {
+                Heading(connected ? "✓ Calendar connected" : "Calendar not connected"),
+                Small(connected ? $"Shifts go to \"{profile.TargetCalendarName}\". Tap to change." : "Tap to choose a calendar on this phone for your shifts.", Text),
+            },
+        }, connected ? OkSoft : WarnSoft, connected ? OkSoft : WarnSoft);
+        calendar.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new CalendarPage())) });
+        _body.Children.Add(calendar);
+
+        // Weeks scanned so far.
+        var weeks = s.Weeks.Recent(8);
+        var history = new VerticalStackLayout { Spacing = 0, Children = { Heading("Recent weeks") } };
+        if (weeks.Count == 0) history.Children.Add(Small("No weeks scanned yet. Photograph this week's schedule to start.", Text));
+        foreach (var w in weeks)
+        {
+            var needsLook = w.Week.NeedsReview && w.Week.Flags.Any(f => f.Severity == FlagSeverity.NeedsDecision);
+            var (status, background, ink) = w.InCalendar ? ("In calendar", OkSoft, Primary)
+                : needsLook ? ("Needs a look", WarnSoft, Warn)
+                : ("Not in calendar", Divider, Text);
+            var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Padding = new Thickness(0, 12) };
+            row.Add(new VerticalStackLayout
+            {
+                Children =
+                {
+                    new Label { Text = $"Week of {w.Week.WeekStart:MMM d, yyyy}", FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Text },
+                    Small($"{w.ShiftCount} shift(s) · {w.Week.CalculatedNetHours:0.##} h · scanned {w.ScannedAt:MMM d}"),
+                },
+            }, 0, 0);
+            row.Add(new Border
+            {
+                BackgroundColor = background, StrokeThickness = 0, Padding = new Thickness(10, 4), StrokeShape = new RoundRectangle { CornerRadius = 12 },
+                VerticalOptions = LayoutOptions.Center, Content = new Label { Text = status, TextColor = ink, FontSize = 13, FontAttributes = FontAttributes.Bold },
+            }, 1, 0);
+            row.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new WeekPage(w.Week, setup: false, w))) });
+            history.Children.Add(new BoxView { HeightRequest = 1, Color = Divider });
+            history.Children.Add(row);
+        }
+        _body.Children.Add(Card(history));
+
         var kind = t.CellKind switch
         {
             CellKind.ShiftName => "shift names (with the times you gave)",
             CellKind.Hours => $"hours, starting at {t.UsualStart}",
             _ => t.TimesWithoutAmPm ? "times without am/pm" : "times and roles",
         };
-        Ui.Page(this, Stack(
-                new BoxView { HeightRequest = 20, Color = Colors.Transparent },
-                justSetUp
-                    ? Card(new VerticalStackLayout { Spacing = 4, Children = { Heading("✓ You're set up"), Small("From now on, just photograph each new week.", Text) } }, OkSoft, OkSoft)
-                    : new BoxView { HeightRequest = 0 },
-                Title($"Hi {first}"),
-                Body("Photograph this week's schedule to read your shifts.", Muted),
-                Card(new VerticalStackLayout
-                {
-                    Spacing = 4,
-                    Children =
-                    {
-                        Heading("Your schedule"),
-                        Small($"Week starts {t.WeekStartsOn} · dates {(t.DayFirst ? "day/month" : "month/day")} · cells hold {kind}" +
-                              (t.HasTotalColumn ? " · has a total-hours column" : ""), Text),
-                        Small($"Looking for \"{s.Profile.PrintedName}\" · {s.Profile.EmployerLabel} · {s.Profile.TimeZoneId}"),
-                    },
-                })),
-            PrimaryButton("Scan this week's schedule", () => Pick(true)),
-            SecondaryButton("Choose a photo", () => Pick(false)),
-            new Button { Text = "Redo setup", BackgroundColor = Colors.Transparent, TextColor = Muted, FontSize = 14 }.With(b => b.Clicked += async (_, _) =>
-                await Navigation.PushAsync(new ProfilePage())));
+        _body.Children.Add(Card(new VerticalStackLayout
+        {
+            Spacing = 4,
+            Children =
+            {
+                Heading("Your setup"),
+                Small($"Looking for \"{profile.PrintedName}\" · {profile.EmployerLabel} · {profile.TimeZoneId.Replace('_', ' ')}", Text),
+                Small($"Week starts {t.WeekStartsOn} · dates {(t.DayFirst ? "day/month" : "month/day")} · cells hold {kind}" +
+                      (t.HasTotalColumn ? " · has a total-hours column" : "")),
+                TextButton("Redo setup", () => Navigation.PushAsync(new ProfilePage())),
+            },
+        }));
     }
 
     private async Task Pick(bool camera)
     {
-        var file = camera && MediaPicker.Default.IsCaptureSupported ? await MediaPicker.Default.CapturePhotoAsync() : await MediaPicker.Default.PickPhotoAsync();
+        FileResult? file;
+        try { file = camera && MediaPicker.Default.IsCaptureSupported ? await MediaPicker.Default.CapturePhotoAsync() : await MediaPicker.Default.PickPhotoAsync(); }
+        catch (PermissionException) { await DisplayAlert("Camera", "Camera permission is needed to take the photo. You can choose one from the gallery instead.", "OK"); return; }
         if (file is null || !await AppState.Current.UsePhotoAsync(file)) return;
         await Navigation.PushAsync(new ReadingPage(ReadingPage.Mode.Scan));
     }

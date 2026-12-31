@@ -1,6 +1,8 @@
 using ShiftScanner.Core.Model;
 using ShiftScanner.Core.Parsing;
 using ShiftScanner.Core.Profile;
+using ShiftScanner.Core.Storage;
+using ShiftScanner.Core.Calendar;
 using ShiftScanner.Samples;
 
 namespace ShiftScanner.Tests;
@@ -386,5 +388,87 @@ public class ReminderTests
         var back = UserProfile.FromJson(p.ToJson());
         Assert.Equal(p.ClockReminders, back.ClockReminders);
         Assert.Equal(p.Reminders, back.Reminders);
+    }
+}
+
+public class HistoryAndCalendarTests
+{
+    private static WeekResult Week30() => new WeekParser(SampleProfile.Create()).Parse(ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30")));
+
+    [Fact]
+    public void Scanned_weeks_are_kept_and_listed_newest_first()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sss_weeks_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new WeekStore(dir);
+            Assert.Empty(store.Recent());
+            var a = Week30();
+            var b = new WeekParser(SampleProfile.Create()).Parse(ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week29")));
+            store.Save(a, new DateTime(2026, 12, 1));
+            store.Save(b, new DateTime(2026, 12, 2));
+            var recent = store.Recent();
+            Assert.Equal(2, recent.Count);
+            Assert.True(recent[0].Week.WeekStart > recent[1].Week.WeekStart);
+            var back = store.Load(a.WeekStart)!;
+            Assert.True(WeekStore.SameShifts(a, back.Week));
+            Assert.Equal(a.CalculatedNetHours, back.Week.CalculatedNetHours);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Rescanning_a_week_keeps_its_calendar_links_but_a_changed_week_needs_adding_again()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sss_weeks_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new WeekStore(dir);
+            var first = store.Save(Week30(), DateTime.Now);
+            first.CalendarId = "7"; first.AddedToCalendarAt = DateTime.Now; first.EventIds["2026-10-19"] = 41;
+            store.Save(first);
+
+            var same = store.Save(Week30(), DateTime.Now);
+            Assert.True(same.InCalendar);
+            Assert.Equal(41, same.EventIds["2026-10-19"]);
+
+            var week = Week30();
+            var firstShift = week.Days.ToList().FindIndex(d => d.Kind == DayKind.Shift);
+            var changed = week with { Days = week.Days.Select((d, i) => i == firstShift ? d with { Kind = DayKind.Off, Start = null, End = null } : d).ToList() };
+            var again = store.Save(changed, DateTime.Now);
+            Assert.False(again.InCalendar);                   // must be added again
+            Assert.Equal(41, again.EventIds["2026-10-19"]);   // old event still known, so it can be replaced
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Only_read_shifts_become_calendar_events_with_the_profile_reminders()
+    {
+        var profile = SampleProfile.Create();
+        profile.ClockReminders.Add(new(1, new TimeOnly(20, 0)));
+        var week = Week30();
+        var events = CalendarPlanner.Plan(week, profile);
+        Assert.Equal(week.Days.Count(d => d.Kind == DayKind.Shift), events.Count);
+        var e = events[0];
+        var day = week.Days.First(d => d.Kind == DayKind.Shift);
+        Assert.Equal(day.Date, e.Date);
+        Assert.Equal(day.Start!.Value.Hour, e.Start.Hour);
+        Assert.StartsWith("Corner Market Shift", e.Title);
+        Assert.Contains(60, e.ReminderMinutes);       // 1 hour before
+        Assert.Contains(1440, e.ReminderMinutes);     // 1 day before
+        Assert.Contains((int)(e.Start - ShiftTimes.ToInstant(day.Date.AddDays(-1), new TimeOnly(20, 0), profile.TimeZone)).TotalMinutes, e.ReminderMinutes);
+        Assert.All(e.ReminderMinutes, m => Assert.InRange(m, 0, CalendarPlanner.MaxReminderMinutes));
+    }
+
+    [Fact]
+    public void A_day_needing_a_decision_is_held_back_not_put_in_the_calendar()
+    {
+        var week = Week30();
+        var shiftIndex = week.Days.ToList().FindIndex(d => d.Kind == DayKind.Shift);
+        var unsure = week with { Days = week.Days.Select((d, i) => i == shiftIndex ? d with { Kind = DayKind.Unresolved } : d).ToList() };
+        var events = CalendarPlanner.Plan(unsure, SampleProfile.Create());
+        Assert.DoesNotContain(events, e => e.Date == week.Days[shiftIndex].Date);
+        Assert.Equal([week.Days[shiftIndex].Date], CalendarPlanner.HeldBack(unsure));
     }
 }

@@ -2,6 +2,7 @@ using OpenCvSharp;
 using ShiftScanner.Core.Ocr;
 using ShiftScanner.Core.Profile;
 using ShiftScanner.Core.Setup;
+using ShiftScanner.Core.Storage;
 
 namespace ShiftScanner.App.Services;
 
@@ -11,6 +12,8 @@ public sealed class AppState
     public static AppState Current { get; } = new();
 
     public AppConfig Config { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "config"));
+    /// <summary>Weeks scanned so far (the user's own row only), kept in the app's private folder.</summary>
+    public WeekStore Weeks { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "weeks"));
     public UserProfile? Profile { get; set; }
     public ScheduleTemplate? Template { get; set; }
 

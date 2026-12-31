@@ -57,8 +57,17 @@ a reminder list with clock-time and "before the shift" entries; a changeable tim
 (camera or gallery) → reading on the phone → the checks, one question at a time on the photo itself:
 the part each question is about is lit and the rest dimmed (the table with draggable edges, names, days,
 total, your row, date order, the week's date, each role label, shift-name times or usual start) → your
-week as read → save. Then a home screen scans each new week. Everything stays on the phone: the manifest
-has no internet permission, only the camera.
+week as read → save.
+
+The home screen then scans each new week, lists the weeks already scanned (the user's own row only, one
+small JSON file per week in the app's private folder) and shows the calendar connection. Shifts are written
+to a calendar in the phone's own calendar storage (`CalendarContract`), which Samsung Calendar, Google
+Calendar and other calendar apps all display: the user picks one of the phone's calendars, or a new one
+that never leaves the phone. Only days read as a shift are added; a day that still needs a decision is
+held back. Scanning a week again replaces the events the app added for it and touches nothing else.
+
+The app itself never goes online: the manifest has no internet permission, only camera and calendar.
+If the chosen calendar belongs to an online account, the phone's own account sync carries the events there.
 
 Build (uses a user-local .NET SDK with the `maui-android` workload, Android SDK and JDK 17+):
 

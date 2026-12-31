@@ -1,0 +1,84 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ShiftScanner.Core.Model;
+
+namespace ShiftScanner.Core.Storage;
+
+/// <summary>One scanned week as kept on the device: the user's own row only, plus where it went in the calendar.</summary>
+public sealed class SavedWeek
+{
+    public required WeekResult Week { get; set; }
+    public DateTime ScannedAt { get; set; } = DateTime.Now;
+    /// <summary>Calendar the shifts were added to, if any.</summary>
+    public string? CalendarId { get; set; }
+    public string? CalendarName { get; set; }
+    public DateTime? AddedToCalendarAt { get; set; }
+    /// <summary>Calendar event id per day ("yyyy-MM-dd"), so a re-scan replaces its own events and nothing else.</summary>
+    public Dictionary<string, long> EventIds { get; set; } = new();
+
+    [JsonIgnore] public int ShiftCount => Week.Days.Count(d => d.Kind == DayKind.Shift);
+    [JsonIgnore] public bool InCalendar => AddedToCalendarAt is not null;
+}
+
+/// <summary>
+/// The scanned weeks, one small JSON file per week start, in the app's private folder. Scanning the
+/// same week again replaces the stored reading but keeps its calendar links, so the old events can be
+/// replaced rather than duplicated.
+/// </summary>
+public sealed class WeekStore(string folder)
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+    public string Folder { get; } = folder;
+
+    private string PathFor(DateOnly weekStart) => Path.Combine(Folder, $"week-{weekStart:yyyy-MM-dd}.json");
+
+    public SavedWeek? Load(DateOnly weekStart)
+    {
+        var path = PathFor(weekStart);
+        if (!File.Exists(path)) return null;
+        try { return JsonSerializer.Deserialize<SavedWeek>(File.ReadAllText(path), Json); }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Stores a newly read week. Calendar links from an earlier scan of the same week are carried over.</summary>
+    public SavedWeek Save(WeekResult week, DateTime scannedAt)
+    {
+        var earlier = Load(week.WeekStart);
+        var saved = new SavedWeek
+        {
+            Week = week, ScannedAt = scannedAt,
+            CalendarId = earlier?.CalendarId, CalendarName = earlier?.CalendarName,
+            EventIds = earlier?.EventIds ?? new(),
+            // A changed reading is not "in the calendar" until the user adds it again.
+            AddedToCalendarAt = earlier is not null && SameShifts(earlier.Week, week) ? earlier.AddedToCalendarAt : null,
+        };
+        Save(saved);
+        return saved;
+    }
+
+    public void Save(SavedWeek saved)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(PathFor(saved.Week.WeekStart), JsonSerializer.Serialize(saved, Json));
+    }
+
+    /// <summary>Most recent weeks first (by the week's own date).</summary>
+    public IReadOnlyList<SavedWeek> Recent(int count = 8)
+    {
+        if (!Directory.Exists(Folder)) return [];
+        return Directory.GetFiles(Folder, "week-*.json").OrderDescending().Take(count)
+            .Select(f => DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(f)[5..], "yyyy-MM-dd", out var d) ? Load(d) : null)
+            .Where(w => w is not null).Select(w => w!).ToList();
+    }
+
+    public void Delete(DateOnly weekStart)
+    {
+        var path = PathFor(weekStart);
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    public static bool SameShifts(WeekResult a, WeekResult b) =>
+        a.Days.Count == b.Days.Count &&
+        a.Days.Zip(b.Days).All(p => p.First.Date == p.Second.Date && p.First.Kind == p.Second.Kind && p.First.Start == p.Second.Start &&
+                                    p.First.End == p.Second.End && p.First.PrintedRole == p.Second.PrintedRole);
+}

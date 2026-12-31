@@ -147,7 +147,9 @@ public sealed class ReadingPage : ContentPage
                 var scanner = new ShiftScanner.Core.Scanning.ScheduleScanner(s.Profile!, ocr, s.Template);
                 var result = await Task.Run(() => scanner.Scan(s.Photo!, DateOnly.FromDateTime(DateTime.Today)));
                 cts.Cancel();
-                await Navigation.PushAsync(new WeekPage(result.Week, setup: false));
+                // A week that was read is kept in the history; a photo that couldn't be read is only shown.
+                var saved = result.Week.Days.Count == 7 ? s.Weeks.Save(result.Week, DateTime.Now) : null;
+                await Navigation.PushAsync(new WeekPage(result.Week, setup: false, saved));
             }
             Navigation.RemovePage(this);
         }

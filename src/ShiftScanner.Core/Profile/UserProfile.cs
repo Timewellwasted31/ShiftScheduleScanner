@@ -15,6 +15,8 @@ public sealed class UserProfile
     public List<RoleMapping> Roles { get; set; } = new();
     /// <summary>Platform calendar id, chosen from the phone's list (Milestone 3).</summary>
     public string? TargetCalendarId { get; set; }
+    /// <summary>That calendar's name as shown to the user ("My calendar", an account name).</summary>
+    public string? TargetCalendarName { get; set; }
     /// <summary>Reminders a set amount of time before each shift starts.</summary>
     public List<TimeSpan> Reminders { get; set; } = new();
     /// <summary>Reminders at a clock time, on the day of the shift or some days before it.</summary>
