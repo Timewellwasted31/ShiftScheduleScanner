@@ -100,14 +100,14 @@ app read incoming texts, so the iPhone build receives a week by paste, never aut
 
 ### iPhone (in progress, never run)
 
-The app project has an iPhone target (`net10.0-ios`), added on a Mac or with `-p:IncludeIos=true`. It
+The app project has an iPhone target (`net10.0-ios26.0`), added on a Mac or with `-p:IncludeIos=true`. It
 shares every screen and the whole reading pipeline with Android; the platform pieces are in
 `Platforms/iOS`: the calendar through EventKit, permission texts in `Info.plist`, and paste-in for shift
 texts. The same Tesseract engine is used (`TesseractOcrMaui` ships iOS code). The OpenCvSharp native
 library must be built on a Mac (`native/ios/build.sh`), and `.github/workflows/ios.yml` builds it and an
 unsigned `.ipa` on a cloud Mac.
 
-State: the iPhone target compiles on Windows (`dotnet build -f net10.0-ios -p:IncludeIos=true
+State: the iPhone target compiles on Windows (`dotnet build -f net10.0-ios26.0 -p:IncludeIos=true
 -p:IsMacEnabled=false`). Nothing has been built on a Mac, packaged, installed or run on an iPhone yet.
 Installing on an iPhone also needs Apple signing (an Apple Developer account, or weekly re-signing
 with a free Apple ID).

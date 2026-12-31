@@ -4,9 +4,11 @@
     <!-- Android is the everyday build. The iPhone target is added on a Mac, or with -p:IncludeIos=true
          (on Windows that only compiles the code; packaging an iPhone app needs a Mac with Xcode). -->
     <TargetFrameworks>net10.0-android</TargetFrameworks>
-    <TargetFrameworks Condition="'$(IncludeIos)' == 'true' Or $([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeIos)' == 'true' Or $([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios26.0</TargetFrameworks>
+    <!-- "ios26.0" pins the iPhone tools to the set that builds with Xcode 26.0, which GitHub's free Mac
+         machines carry; the newest set needs Xcode 27.3, which they don't offer on the free plan. -->
     <!-- The cloud Mac has no Android tools: -p:IosOnly=true builds the iPhone target alone. -->
-    <TargetFrameworks Condition="'$(IosOnly)' == 'true'">net10.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IosOnly)' == 'true'">net10.0-ios26.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
