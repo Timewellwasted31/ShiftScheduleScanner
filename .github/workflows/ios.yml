@@ -12,16 +12,17 @@ permissions:
 
 jobs:
   build:
-    # The app targets net10.0-ios26.0, whose build tools need Xcode 26.0 (on GitHub's macOS 26 image).
+    # The app targets net10.0-ios26.0 (the Xcode 26 tool set). The image's default Xcode 26.x is used,
+    # because only the default Xcode there is fully set up; the exact-version check is switched off.
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 26.0
+      - name: Show the Xcode in use
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.0.app
           xcodebuild -version
+          xcrun -f actool
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -42,7 +43,7 @@ jobs:
       - name: Build the app (unsigned)
         run: >
           dotnet publish src/ShiftScanner.App/ShiftScanner.App.csproj
-          -f net10.0-ios26.0 -c Release -r ios-arm64 -p:IosOnly=true
+          -f net10.0-ios26.0 -c Release -r ios-arm64 -p:IosOnly=true -p:ValidateXcodeVersion=false
           -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false
           -p:BuildIpa=false -o out/ios
 
