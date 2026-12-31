@@ -23,7 +23,7 @@ public sealed record PhoneCalendar(string Id, string Name, string Account, strin
 
 /// <summary>
 /// Writes shifts into the phone's own calendar storage, which Samsung Calendar, Google Calendar and
-/// other calendar apps all show. The app itself never goes online: if the chosen calendar belongs to
+/// other calendar apps all show. The app never sends shifts anywhere itself: if the chosen calendar belongs to
 /// an online account, it is the phone's own account sync that carries the events there.
 /// </summary>
 public static class CalendarService

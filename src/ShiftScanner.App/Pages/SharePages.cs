@@ -217,7 +217,7 @@ public sealed class OptionsPage : ContentPage
 public sealed class ShareAppPage : ContentPage
 {
     /// <summary>Always the newest published build: the release file keeps this exact name.</summary>
-    public const string DownloadUrl = "https://github.com/Timewellwasted31/ShiftScheduleScanner/releases/latest/download/ShiftScanner.apk";
+    public const string DownloadUrl = UpdateService.DownloadUrl;
 
     public ShareAppPage()
     {

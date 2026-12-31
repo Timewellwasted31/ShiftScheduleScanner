@@ -32,7 +32,7 @@ public sealed class WelcomePage : ContentPage
                 Body("Photograph the schedule posted at work. Get your shifts, ready for your calendar.", Muted, 17),
                 new BoxView { HeightRequest = 6, Color = Colors.Transparent },
                 Point("👤", "Your row first", "It finds your name and reads your shifts. Coworkers' shift times can be kept on this phone too; you can switch that off."),
-                Point("📵", "Works offline", "Reading happens on this phone. No account, no internet."),
+                Point("📵", "Works offline", "Reading happens on this phone. No account. The only thing it goes online for is checking for a new version, which you can switch off."),
                 Point("✅", "You confirm everything", "Nothing is saved until you've checked it.")),
             PrimaryButton("Set up", () => Navigation.PushAsync(new ProfilePage())));
     }

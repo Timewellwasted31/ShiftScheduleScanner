@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Fully on-device: no INTERNET permission and no permission to send texts. Camera to photograph the schedule; calendar to add the shifts. -->
+  <!-- Reading is fully on-device. INTERNET is used for one thing only: asking the public release page for the
+       newest version number (UpdateService), which the user can switch off. No permission to send texts. -->
+  <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.CAMERA" />
   <!-- To add the user's shifts to a calendar on the phone. Asked for only when they connect one. -->
   <uses-permission android:name="android.permission.READ_CALENDAR" />

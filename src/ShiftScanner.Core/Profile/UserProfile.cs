@@ -28,6 +28,8 @@ public sealed class UserProfile
     public bool ConflictCheck { get; set; } = true;
     /// <summary>Also read and keep coworkers' shift times from each scanned schedule (on the device only).</summary>
     public bool KeepCoworkerShifts { get; set; } = true;
+    /// <summary>Ask the project's release page once a day whether a newer version exists (the app's only use of the internet).</summary>
+    public bool CheckForUpdates { get; set; } = true;
     /// <summary>The user's own mobile number, only used to make the code a coworker scans to text them their shifts.</summary>
     public string? MyPhone { get; set; }
     /// <summary>

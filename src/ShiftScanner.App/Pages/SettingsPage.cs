@@ -113,6 +113,34 @@ public sealed class SettingsPage : ContentPage
             s.Config.Save(p);
         };
         _body.Children.Add(Card(cw));
+
+        // Updates: the app's only use of the internet.
+        var auto = new Switch { IsToggled = p.CheckForUpdates, OnColor = OkSoft, ThumbColor = Primary, VerticalOptions = LayoutOptions.Center };
+        auto.Toggled += (_, e) => { p.CheckForUpdates = e.Value; s.Config.Save(p); };
+        var updateHead = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        updateHead.Add(Heading("Check for updates"), 0, 0);
+        updateHead.Add(auto, 1, 0);
+        var status = Small(UpdateService.Available is { } v ? $"Version {v.ToString(3)} is available. You have {UpdateService.Installed}." : $"You have version {UpdateService.Installed}.", Text);
+        _body.Children.Add(Card(new VerticalStackLayout
+        {
+            Spacing = 6,
+            Children =
+            {
+                updateHead,
+                Small("Once a day the app asks the project's public release page for the newest version number. This is the only time it goes online, and it sends nothing about you or your schedule. Switch it off and the app never goes online.", Text),
+                status,
+                TextButton("Check now", async () =>
+                {
+                    status.Text = "Checking…";
+                    var latest = await UpdateService.CheckNowAsync();
+                    status.Text = latest is null ? "Couldn't reach the release page. Check your connection and try again."
+                        : UpdateService.Available is { } found ? $"Version {found.ToString(3)} is available. You have {UpdateService.Installed}."
+                        : $"You have the newest version ({UpdateService.Installed}).";
+                    if (UpdateService.Available is not null && await DisplayAlert("Update available", "Download the new version in your browser now? Open the downloaded file to install it.", "Download", "Later"))
+                        await UpdateService.OpenDownloadAsync();
+                }),
+            },
+        }));
     }
 }
 

@@ -1,7 +1,7 @@
 # Shift Schedule Scanner
 
 Reads my row from a photo of the printed weekly staff schedule and turns it into shifts, entirely on the
-device. No AI model, no cloud, no network: OpenCV finds the table, Tesseract reads characters, and fixed
+device. No AI model, no cloud, and no network use except an optional version check: OpenCV finds the table, Tesseract reads characters, and fixed
 rules do all the interpretation.
 
 **Status: preview.** The reading pipeline has a desktop console app and tests on Windows; the Android app does first-time setup and weekly scans. Calendar sync is not built yet, and the app has not been tried on many phones.
@@ -99,7 +99,12 @@ The format is plain text and platform-neutral (all of it is in the core library)
 app exists. iOS does not let any app read incoming texts, so an iPhone build would receive by paste
 or by a tapped link, never automatically.
 
-The app itself never goes online: the manifest has no internet permission, only camera, calendar and receive-SMS.
+The app goes online for one thing only: once a day it asks the project's public release page for the
+newest version number (`UpdateService`: one request that follows no redirect and reads the version from
+the address it is pointed to; nothing about the user, phone or schedule is sent, and nothing is
+downloaded by the app). A newer version is offered as a link that opens in the phone's browser. The
+check has a switch in Profile; with it off the app never goes online. Schedules, shifts, names and
+coworkers' data never leave the phone through the app.
 If the chosen calendar belongs to an online account, the phone's own account sync carries the events there.
 
 Build (uses a user-local .NET SDK with the `maui-android` workload, Android SDK and JDK 17+):

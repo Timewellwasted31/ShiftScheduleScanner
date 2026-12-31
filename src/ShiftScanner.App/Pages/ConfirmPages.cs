@@ -259,6 +259,7 @@ public sealed class HomePage : ContentPage
         AppState.WeeksChanged += OnWeeksChanged;
         Fill();
         _showing = true;
+        _ = LookForUpdate();
         Dispatcher.StartTimer(TimeSpan.FromSeconds(20), () => { if (_showing) Tick(); return _showing; });
     }
 
@@ -267,6 +268,13 @@ public sealed class HomePage : ContentPage
         AppState.WeeksChanged -= OnWeeksChanged;
         _showing = false;
         base.OnDisappearing();
+    }
+
+    /// <summary>Once a day, in the background; the notice appears if a newer version was found.</summary>
+    private async Task LookForUpdate()
+    {
+        if (AppState.Current.Profile?.CheckForUpdates != true) return;
+        if (await UpdateService.CheckIfDueAsync() && _showing) Fill();
     }
 
     /// <summary>A week arrived by text while this screen was open.</summary>
@@ -289,6 +297,20 @@ public sealed class HomePage : ContentPage
         profileButton.Clicked += async (_, _) => await Navigation.PushAsync(new SettingsPage());
         top.Add(profileButton, 1, 0);
         _body.Children.Add(top);
+        if (profile.CheckForUpdates && UpdateService.Available is { } newer)
+        {
+            var update = Card(new VerticalStackLayout
+            {
+                Spacing = 2,
+                Children =
+                {
+                    Heading($"Update available · version {newer.ToString(3)}"),
+                    Small($"You have {UpdateService.Installed}. Tap to download it in your browser, then open the downloaded file to install. Your setup and weeks are kept.", Text),
+                },
+            }, OkSoft, Primary);
+            update.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await UpdateService.OpenDownloadAsync()) });
+            _body.Children.Add(update);
+        }
         if (_justSetUp)
             _body.Children.Add(Card(new VerticalStackLayout { Spacing = 4, Children = { Heading("✓ You're set up"), Small("From now on, just photograph each new week.", Text) } }, OkSoft, OkSoft));
 

@@ -4,6 +4,7 @@ using ShiftScanner.Core.Profile;
 using ShiftScanner.Core.Storage;
 using ShiftScanner.Core.Calendar;
 using ShiftScanner.Core.Sharing;
+using ShiftScanner.Core.Setup;
 using OpenCvSharp;
 using ShiftScanner.Samples;
 
@@ -650,4 +651,27 @@ public class ShareCodeTests
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
+}
+
+public class UpdateCheckTests
+{
+    [Theory]
+    [InlineData("https://github.com/o/r/releases/tag/v0.4.0", "0.4.0")]
+    [InlineData("https://github.com/o/r/releases/tag/v1.12.3?x=1", "1.12.3")]
+    [InlineData("https://github.com/o/r/releases/tag/0.5", "0.5")]
+    [InlineData("https://github.com/o/r/releases", null)]
+    [InlineData("https://github.com/o/r/releases/tag/nightly", null)]
+    [InlineData(null, null)]
+    public void The_version_is_read_from_the_release_address(string? url, string? expected) =>
+        Assert.Equal(expected is null ? null : Version.Parse(expected), UpdateCheck.VersionFromTagUrl(url));
+
+    [Theory]
+    [InlineData("0.4.0", "0.4.1", true)]
+    [InlineData("0.4.0", "0.10.0", true)]
+    [InlineData("0.4.0", "0.4.0", false)]
+    [InlineData("0.4.0", "0.4", false)]
+    [InlineData("0.4.0", "0.3.9", false)]
+    [InlineData("not a version", "9.0.0", false)]
+    public void Only_a_later_version_counts_as_an_update(string installed, string latest, bool newer) =>
+        Assert.Equal(newer, UpdateCheck.IsNewer(installed, Version.Parse(latest)));
 }
