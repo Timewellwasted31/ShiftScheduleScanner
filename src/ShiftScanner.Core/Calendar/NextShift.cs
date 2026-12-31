@@ -24,18 +24,24 @@ public static class NextShift
              .OrderBy(s => s!.Start)
              .FirstOrDefault();
 
-    /// <summary>"On now", "In 40 min", "In 3 h", "Tomorrow", "In 4 days".</summary>
+    /// <summary>
+    /// How long until the shift: "In 40 min", "In 5 h 20 min" under a day; from 24 hours on, whole days
+    /// by the calendar and weeks ("In 4 days", "In 1 week 2 days"). During the shift: "Ends in 3 h 10 min".
+    /// </summary>
     public static string When(UpcomingShift shift, DateTimeOffset now)
     {
-        if (shift.OnNow(now)) return "On now";
+        if (shift.OnNow(now)) return "Ends in " + Span(shift.End - now);
         var wait = shift.Start - now;
-        if (wait.TotalMinutes < 60) return $"In {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} min";
+        if (wait.TotalHours < 24) return "In " + Span(wait);
         var days = shift.Day.Date.DayNumber - DateOnly.FromDateTime(now.ToOffset(shift.Start.Offset).DateTime).DayNumber;
-        return days switch
-        {
-            <= 0 => $"In {(int)Math.Round(wait.TotalHours)} h",
-            1 => wait.TotalHours < 12 ? $"In {(int)Math.Round(wait.TotalHours)} h" : "Tomorrow",
-            _ => $"In {days} days",
-        };
+        string N(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")}";
+        return days < 7 ? "In " + N(days, "day")
+            : "In " + N(days / 7, "week") + (days % 7 == 0 ? "" : " " + N(days % 7, "day"));
+    }
+
+    private static string Span(TimeSpan t)
+    {
+        var minutes = Math.Max(1, (int)Math.Ceiling(t.TotalMinutes));
+        return minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
     }
 }

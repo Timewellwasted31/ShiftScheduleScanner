@@ -74,7 +74,7 @@ public sealed class WeekPage : ContentPage
             {
                 Command = new Command(async () =>
                 {
-                    if (s.Profile!.KeepCoworkerShifts && s.Coworkers.Load(week.WeekStart).Count > 0) await Navigation.PushAsync(new CoworkersPage(week));
+                    if (s.Profile!.KeepCoworkerShifts && s.Coworkers.Load(week.WeekStart).Count > 0) await Navigation.PushAsync(new CoworkersPage(week, null, saved));
                 }),
             });
         }
@@ -230,12 +230,27 @@ public sealed class HomePage : ContentPage
     private readonly bool _justSetUp;
     private readonly VerticalStackLayout _body = new() { Spacing = 14 };
 
+    private UpcomingShift? _next;
+    private Label? _shiftHead, _countdown;
+    private bool _showing;
+
     public HomePage(bool justSetUp = false)
     {
         _justSetUp = justSetUp;
         Ui.Page(this, _body,
             PrimaryButton("Scan this week's schedule", () => Pick(true)),
             SecondaryButton("Choose a photo", () => Pick(false)));
+        OnSwipe(this, SwipeDirection.Left, () => Navigation.PushAsync(new OptionsPage()));
+    }
+
+    /// <summary>Keeps the time to the shift current while the screen is open.</summary>
+    private void Tick()
+    {
+        if (_next is null || _shiftHead is null || _countdown is null) return;
+        var now = DateTimeOffset.Now;
+        if (now >= _next.End) { Fill(); return; }   // that shift is over: show the one after it
+        _shiftHead.Text = _next.OnNow(now) ? "YOUR SHIFT · ON NOW" : "YOUR NEXT SHIFT";
+        _countdown.Text = NextShift.When(_next, now);
     }
 
     protected override void OnAppearing()
@@ -243,11 +258,14 @@ public sealed class HomePage : ContentPage
         base.OnAppearing();
         AppState.WeeksChanged += OnWeeksChanged;
         Fill();
+        _showing = true;
+        Dispatcher.StartTimer(TimeSpan.FromSeconds(20), () => { if (_showing) Tick(); return _showing; });
     }
 
     protected override void OnDisappearing()
     {
         AppState.WeeksChanged -= OnWeeksChanged;
+        _showing = false;
         base.OnDisappearing();
     }
 
@@ -292,23 +310,35 @@ public sealed class HomePage : ContentPage
                 Spacing = 2,
                 Children =
                 {
-                    White(next.OnNow(now) ? "YOUR SHIFT · ON NOW" : $"YOUR NEXT SHIFT · {NextShift.When(next, now).ToUpperInvariant()}", 13, bold: true, opacity: 0.85),
+                    (_shiftHead = White("", 13, bold: true, opacity: 0.85)),
                     White(d.Date.ToString("dddd, MMM d"), 26, bold: true),
                     White($"{d.Start:h:mm tt} – {d.End:h:mm tt}{(d.EndsNextDay ? " (next day)" : "")}", 20),
                     White((role ?? profile.EmployerLabel) + holiday, 14, opacity: 0.85),
+                    (_countdown = White("", 22, bold: true)),
+                    White("Double-tap to see who you work with that day", 12, opacity: 0.75),
                 },
             }, Primary, Primary);
             card.Padding = new Thickness(18, 16);
+            _next = next;
+            Tick();
             if (weeks.FirstOrDefault(w => w.Week.Days.Contains(d)) is { } inWeek)
-                card.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new WeekPage(inWeek.Week, setup: false, inWeek))) });
+                card.GestureRecognizers.Add(new TapGestureRecognizer
+                {
+                    NumberOfTapsRequired = 2,
+                    Command = new Command(async () => await Navigation.PushAsync(new CoworkersPage(inWeek.Week, d.Date, inWeek))),
+                });
             _body.Children.Add(card);
         }
         else
+        {
+            _next = null;
             _body.Children.Add(Card(new VerticalStackLayout
             {
                 Spacing = 2,
                 Children = { Heading("No upcoming shift"), Small(weeks.Count == 0 ? "Scan this week's schedule to see your next shift here." : "The weeks scanned so far have no shift still to come. Scan the new schedule when it's posted.", Text) },
             }));
+        }
+        _body.Children.Add(SwipeHint("Swipe left for options  ›", () => Navigation.PushAsync(new OptionsPage())));
 
         // Calendar connection.
         var connected = profile.TargetCalendarId is not null;

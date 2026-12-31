@@ -185,3 +185,51 @@ public sealed class FollowersPage : ContentPage
         Fill();
     }
 }
+
+/// <summary>Reached by swiping left on the home screen: the codes to show other people, and the settings.</summary>
+public sealed class OptionsPage : ContentPage
+{
+    public OptionsPage()
+    {
+        Border Option(string icon, string heading, string text, Func<Page> page)
+        {
+            var row = new Grid { ColumnDefinitions = { new ColumnDefinition(44), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
+            row.Add(new Label { Text = icon, FontSize = 26, VerticalOptions = LayoutOptions.Center }, 0, 0);
+            row.Add(new VerticalStackLayout { Spacing = 2, Children = { Heading(heading), Small(text, Text) } }, 1, 0);
+            row.Add(new Label { Text = "›", FontSize = 26, TextColor = Primary, VerticalOptions = LayoutOptions.Center }, 2, 0);
+            var card = Card(row);
+            card.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(page())) });
+            return card;
+        }
+        Ui.Page(this, Stack(
+                Small("OPTIONS", Primary),
+                Title("Options"),
+                Option("🔳", "My code", "Show the code a coworker scans to text you your shifts.", () => new MyCodePage()),
+                Option("💬", "People I text", "Coworkers who get their shifts from your scans.", () => new FollowersPage()),
+                Option("📲", "Share the app", "Show a code that downloads Shift Scanner onto another phone.", () => new ShareAppPage()),
+                Option("👤", "Profile and setup", "Your details, how the schedule is read, calendar, coworkers.", () => new SettingsPage())),
+            SecondaryButton("Back", () => Navigation.PopAsync()));
+        OnSwipe(this, SwipeDirection.Right, () => Navigation.PopAsync());
+    }
+}
+
+/// <summary>A code another phone's camera opens to download the app's latest release.</summary>
+public sealed class ShareAppPage : ContentPage
+{
+    /// <summary>Always the newest published build: the release file keeps this exact name.</summary>
+    public const string DownloadUrl = "https://github.com/Timewellwasted31/ShiftScheduleScanner/releases/latest/download/ShiftScanner.apk";
+
+    public ShareAppPage()
+    {
+        using var qr = QrCode.Render(DownloadUrl);
+        var code = new Image { Source = AppState.ToPng(qr), WidthRequest = 300, HeightRequest = 300, HorizontalOptions = LayoutOptions.Center };
+        Ui.Page(this, Stack(
+                Small("OPTIONS", Primary),
+                Title("Share the app"),
+                Body("Point another Android phone's camera at this code. It opens the download of the newest Shift Scanner; tapping the downloaded file installs it.", Muted),
+                Card(new VerticalStackLayout { Spacing = 10, Children = { code, Small(DownloadUrl).Center() } }),
+                Small("The first time, Android asks that phone to allow installing from its browser. This phone sends nothing: the other phone downloads the app from the project's public release page.")),
+            SecondaryButton("Back", () => Navigation.PopAsync()));
+        OnSwipe(this, SwipeDirection.Right, () => Navigation.PopAsync());
+    }
+}

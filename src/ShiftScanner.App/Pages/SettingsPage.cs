@@ -125,12 +125,14 @@ public sealed class CoworkersPage : ContentPage
     private readonly List<Button> _dayButtons = new();
     private int _day;
 
-    public CoworkersPage(WeekResult week)
+    /// <param name="day">The day to open on; today when it is in this week, else the first day.</param>
+    /// <param name="saved">The stored week, so a swipe left can open the whole week.</param>
+    public CoworkersPage(WeekResult week, DateOnly? day = null, SavedWeek? saved = null)
     {
         _week = week;
         _rows = AppState.Current.Coworkers.Load(week.WeekStart);
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        _day = Math.Max(0, week.Days.ToList().FindIndex(d => d.Date == today));
+        var open = day ?? DateOnly.FromDateTime(DateTime.Today);
+        _day = Math.Max(0, week.Days.ToList().FindIndex(d => d.Date == open));
 
         var days = new Grid { ColumnSpacing = 4 };
         for (var i = 0; i < week.Days.Count; i++)
@@ -147,12 +149,15 @@ public sealed class CoworkersPage : ContentPage
             days.Add(b, i, 0);
         }
         Ui.Page(this, Stack(
-                Small("COWORKERS", Primary),
+                Small("WHO'S WORKING", Primary),
                 Title($"Week of {week.WeekStart:MMM d}"),
                 days,
                 Card(_list),
+                saved is null ? new BoxView { HeightRequest = 0 } : SwipeHint("Swipe left for the whole week  ›", () => Navigation.PushAsync(new WeekPage(week, setup: false, saved))),
                 Small("Read once from the photo and not double-checked like your own row. \"Couldn't read\" means something was printed that wasn't a clear shift.")),
             SecondaryButton("Back", () => Navigation.PopAsync()));
+        if (saved is not null) OnSwipe(this, SwipeDirection.Left, () => Navigation.PushAsync(new WeekPage(week, setup: false, saved)));
+        OnSwipe(this, SwipeDirection.Right, () => Navigation.PopAsync());
         Show();
     }
 

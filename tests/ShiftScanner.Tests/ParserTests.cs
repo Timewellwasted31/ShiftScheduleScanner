@@ -542,19 +542,25 @@ public class NextShiftTests
 
         var before = NextShift.Find(weeks, Profile, At(3, 20))!;
         Assert.Equal(new DateOnly(2027, 1, 4), before.Day.Date);
-        Assert.Equal("Tomorrow", NextShift.When(before, At(3, 20)));
+        Assert.Equal("In 13 h", NextShift.When(before, At(3, 20)));
         Assert.Equal("In 2 h", NextShift.When(before, At(4, 7)));
+        Assert.Equal("In 1 h 25 min", NextShift.When(before, At(4, 7, 35)));
         Assert.Equal("In 20 min", NextShift.When(before, At(4, 8, 40)));
+        Assert.Equal("In 1 day", NextShift.When(before, At(3, 8)));   // 25 hours away
 
         var during = NextShift.Find(weeks, Profile, At(4, 12))!;
         Assert.Equal(new DateOnly(2027, 1, 4), during.Day.Date);
-        Assert.Equal("On now", NextShift.When(during, At(4, 12)));
+        Assert.Equal("Ends in 6 h", NextShift.When(during, At(4, 12)));
+        Assert.Equal("Ends in 45 min", NextShift.When(during, At(4, 17, 15)));
 
         var after = NextShift.Find(weeks, Profile, At(4, 18))!;
         Assert.Equal(new DateOnly(2027, 1, 6), after.Day.Date);
         Assert.Equal("In 2 days", NextShift.When(after, At(4, 18)));
 
         Assert.Equal(new DateOnly(2027, 1, 11), NextShift.Find(weeks, Profile, At(7, 0))!.Day.Date);
+        var far = NextShift.Find([weeks[0]], Profile, At(1, 12))!;   // Jan 11 seen from Jan 1
+        Assert.Equal("In 1 week 3 days", NextShift.When(far, At(1, 12)));
+        Assert.Equal("In 1 week", NextShift.When(far, At(4, 12)));
         Assert.Null(NextShift.Find(weeks, Profile, At(11, 17)));
     }
 }

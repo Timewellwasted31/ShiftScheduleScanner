@@ -162,6 +162,36 @@ public static class Ui
         return page;
     }
 
+    /// <summary>Raised by the activity for a quick sideways swipe anywhere on the screen.</summary>
+    public static event Action<SwipeDirection>? ScreenSwiped;
+    public static void RaiseScreenSwiped(SwipeDirection direction) => ScreenSwiped?.Invoke(direction);
+
+    /// <summary>
+    /// Runs <paramref name="go"/> when the page is swiped in a direction, wherever on the screen the swipe
+    /// starts (over a list, a card or empty space). Only the page on screen listens.
+    /// </summary>
+    public static void OnSwipe(ContentPage page, SwipeDirection direction, Func<Task> go)
+    {
+        var busy = false;
+        async void Swiped(SwipeDirection d)
+        {
+            if (d != direction || busy) return;
+            busy = true;
+            try { await go(); }
+            finally { busy = false; }
+        }
+        page.Appearing += (_, _) => { ScreenSwiped -= Swiped; ScreenSwiped += Swiped; };
+        page.Disappearing += (_, _) => ScreenSwiped -= Swiped;
+    }
+
+    /// <summary>A quiet line that says where a swipe leads, and does the same when tapped.</summary>
+    public static Label SwipeHint(string text, Func<Task> go)
+    {
+        var hint = new Label { Text = text, TextColor = Primary, FontSize = 14, FontAttributes = FontAttributes.Bold, HorizontalOptions = LayoutOptions.End, Padding = new Thickness(0, 6) };
+        hint.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await go()) });
+        return hint;
+    }
+
     public static VerticalStackLayout Stack(params View[] views)
     {
         var s = new VerticalStackLayout { Spacing = 14 };
