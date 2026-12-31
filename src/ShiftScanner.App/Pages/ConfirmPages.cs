@@ -130,14 +130,16 @@ public sealed class WeekPage : ContentPage
         foreach (var f in reading ? [] : followers)
         {
             var first = f.Name.Contains(',') ? f.Name[(f.Name.IndexOf(',') + 1)..].Trim().Split(' ')[0] : f.Name.Split(' ')[0];
-            if (!_saved.TextReadyFor.Contains(f.Phone))
+            if (ShiftScanner.Core.Sharing.ShiftPacket.KeyBytes(f.Key) is null)
+                card.Children.Add(Small($"{first}'s code has no key. Remove them in Profile and scan their code again.", Text));
+            else if (!_saved.TextReadyFor.Contains(f.Phone))
                 card.Children.Add(Small($"{first} was added after this week was scanned. Scan it again to text them.", Text));
             else if (ShiftScanner.Core.Sharing.ShiftMessage.RowFor(f, rows) is not { } row)
                 card.Children.Add(Small($"{f.Name} isn't on this schedule, so there is nothing to text.", Text));
             else
                 card.Children.Add(SecondaryButton($"Text {first} their shifts", async () =>
                 {
-                    var body = ShiftScanner.Core.Sharing.ShiftMessage.Compose(_week.WeekStart, row);
+                    var body = ShiftScanner.Core.Sharing.ShiftMessage.Compose(_week.WeekStart, row, f.Key);
                     try { await Sms.Default.ComposeAsync(new SmsMessage(body, f.Phone)); }
                     catch (Exception) { await DisplayAlert("Text message", "This phone has no texting app to open.", "OK"); }
                 }));

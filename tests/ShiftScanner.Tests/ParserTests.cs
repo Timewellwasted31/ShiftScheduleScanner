@@ -564,7 +564,8 @@ public class ShareCodeTests
     [Fact]
     public void A_share_code_survives_being_photographed()
     {
-        var code = new ShareCode("Employee, Sample B", "+1 (555) 010-2030");
+        var key = ShiftPacket.NewKey();
+        var code = new ShareCode("Employee, Sample B", "+1 (555) 010-2030", key);
         Assert.Equal("+15550102030", ShareCode.TryParse(code.ToText())!.Phone);
         using var qr = QrCode.Render(code.ToText());
         Assert.Equal(code.ToText(), QrCode.Read(qr));
@@ -579,12 +580,13 @@ public class ShareCodeTests
         Cv2.WarpPerspective(colour, scene, m, scene.Size(), InterpolationFlags.Linear, BorderTypes.Transparent);
         Cv2.GaussianBlur(scene, scene, new Size(5, 5), 0);
         var read = ShareCode.TryParse(QrCode.Read(scene));
-        Assert.Equal(new ShareCode("Employee, Sample B", "+15550102030"), read);
+        Assert.Equal(new ShareCode("Employee, Sample B", "+15550102030", key), read);
 
         using var blank = new Mat(600, 600, MatType.CV_8UC3, Scalar.White);
         Assert.Null(QrCode.Read(blank));
         Assert.Null(ShareCode.TryParse("https://example.com"));
-        Assert.Null(ShareCode.TryParse("SHIFTSCAN1"+(char)10+"Someone"+(char)10+"12"));
+        Assert.Null(ShareCode.TryParse("SHIFTSCAN2"+(char)10+"Someone"+(char)10+"12"+(char)10+key));
+        Assert.Null(ShareCode.TryParse("SHIFTSCAN2"+(char)10+"Someone"+(char)10+"5550102030"+(char)10+"notakey"));
     }
 
     [Fact]
@@ -599,19 +601,26 @@ public class ShareCodeTests
         Assert.Same(rows[1], row);
         Assert.Null(ShiftMessage.RowFor(new Follower("Nobody, Else", "5550102030"), rows));
 
-        var text = ShiftMessage.Compose(new DateOnly(2027, 1, 3), row);
+        var key = ShiftPacket.NewKey();
+        var text = ShiftMessage.Compose(new DateOnly(2027, 1, 3), row, key);
         Assert.StartsWith("Here are your shifts for the week of Jan 3.", text);
         Assert.True(text.Length <= 160, $"{text.Length} characters: more than one text message");
         Assert.DoesNotContain("9:30", text);
 
         // The other phone gets the same week back out of the text.
-        var (start, got) = ShiftPacket.TryDecode(text)!.Value;
+        var (outcome, start, got) = ShiftPacket.TryDecode(text, key);
+        Assert.Equal(ShiftPacket.Outcome.Ok, outcome);
         Assert.Equal(new DateOnly(2027, 1, 3), start);
         Assert.Equal(days, got);
-        Assert.Null(ShiftPacket.TryDecode("See you Monday at 9"));
-        var code = text[text.IndexOf("SS1:")..];
-        Assert.Null(ShiftPacket.TryDecode(code[..10] + (code[10] == 'A' ? 'B' : 'A') + code[11..]));   // one wrong character
-        Assert.Null(ShiftPacket.TryDecode(code[..^1]));
+        Assert.Equal(ShiftPacket.Outcome.NoCode, ShiftPacket.TryDecode("See you Monday at 9", key).Outcome);
+        var code = text[text.IndexOf("SS2:")..];
+        // Only the receiver's own key opens it: another key, no key, a changed character or a cut-off text all fail.
+        Assert.Equal(ShiftPacket.Outcome.WrongKey, ShiftPacket.TryDecode(text, ShiftPacket.NewKey()).Outcome);
+        Assert.Equal(ShiftPacket.Outcome.WrongKey, ShiftPacket.TryDecode(text, null).Outcome);
+        Assert.Equal(ShiftPacket.Outcome.WrongKey, ShiftPacket.TryDecode(code[..10] + (code[10] == 'A' ? 'B' : 'A') + code[11..], key).Outcome);
+        Assert.Equal(ShiftPacket.Outcome.NoCode, ShiftPacket.TryDecode(code[..^1], key).Outcome);
+        // The same week sent twice doesn't produce the same text, and the times aren't visible in it.
+        Assert.NotEqual(text, ShiftMessage.Compose(new DateOnly(2027, 1, 3), row, key));
 
         var profile = SampleProfile.Create();
         var week = ShiftPacket.ToWeek(start, got, profile, "+15550102030");

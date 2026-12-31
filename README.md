@@ -75,18 +75,29 @@ Calendar and other calendar apps all display: the user picks one of the phone's 
 that never leaves the phone. Only days read as a shift are added; a day that still needs a decision is
 held back. Scanning a week again replaces the events the app added for it and touches nothing else.
 
-**Shifts by text (optional).** A user can show a QR code (Profile › Show my code) holding only their
-printed name and mobile number. A coworker with the app photographs it once; the code is read on the
-device (ZXing.Net). After each scan, that coworker's week screen offers "Text <name> their shifts", which
-opens the phone's own texting app with the message filled in; the user presses send. The app has no
-permission to send texts and sends nothing itself. The message is one short text: a plain sentence and
-the week packed into a 34-character code (`ShiftPacket`: week start, seven start/end pairs, a check
-byte; times only). On the receiving phone, if the user allowed "receive SMS" on the Show my code screen,
-`ShiftTextReceiver` picks up a text carrying that code and stores the week (marked "by text"); every
-other text is ignored. A text never replaces the user's own scan of the same week, and an unreadable
-day arrives as "needs a look". A followed person's row is read twice, like the user's own,
-and a day that is flagged is sent as "couldn't be read". A week scanned before the person was added
+**Shifts by text (optional).** A user can show a QR code (Profile › Show my code) holding their printed
+name, mobile number and a key (16 random bytes made on their phone). A coworker with the app photographs
+it once; the code is read on the device (ZXing.Net), so the key passes screen-to-camera and never by
+text. After each scan, that coworker's week screen offers "Text <name> their shifts", which opens the
+phone's own texting app with the message filled in; the user presses send. The app has no permission to
+send texts and sends nothing itself.
+
+The message is one short text (about 125 characters): a plain sentence and a 44-character code
+(`ShiftPacket`). The code holds the week start and seven start/end pairs (times only), scrambled with a
+keystream from the receiver's key and a fresh 3-byte number, and signed with HMAC-SHA256 (first 6
+bytes). Without the key a text can't be read or forged; a text made with any other key is refused.
+"Make a new key" ends all earlier subscriptions.
+
+On the receiving phone, if the user allowed "receive SMS" on the Show my code screen, `ShiftTextReceiver`
+picks up a text carrying a valid code and stores the week (marked "by text"); every other text is
+ignored. Without that permission the message can be pasted in by hand on the same screen. A text never
+replaces the user's own scan of the same week, and an unreadable day arrives as "needs a look". A
+followed person's row is read twice, like the user's own; a week scanned before the person was added
 must be scanned again before it can be texted.
+
+The format is plain text and platform-neutral (all of it is in the core library), but only an Android
+app exists. iOS does not let any app read incoming texts, so an iPhone build would receive by paste
+or by a tapped link, never automatically.
 
 The app itself never goes online: the manifest has no internet permission, only camera, calendar and receive-SMS.
 If the chosen calendar belongs to an online account, the phone's own account sync carries the events there.

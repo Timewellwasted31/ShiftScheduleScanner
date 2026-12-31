@@ -43,19 +43,28 @@ switch (args[0])
         if (args.Length > 1) File.WriteAllText(args[1], json); else Console.WriteLine(json);
         return 0;
     }
-    case "packet":   // testing: the text for a week — packet 2027-01-10 09:00-17:00 - ? 13:00-21:00 - - -
+    case "readqr":   // testing: the text of a share code in a picture
     {
-        if (args.Length < 9) { Console.Error.WriteLine("packet needs a week start and seven days (HH:mm-HH:mm, - or ?)"); return 2; }
+        using var picture = OpenCvSharp.Cv2.ImRead(args[1]);
+        Console.WriteLine(ShiftScanner.Core.Sharing.QrCode.Read(picture) ?? "(no code)");
+        return 0;
+    }
+    case "newkey":   // testing: a share key
+        Console.WriteLine(ShiftScanner.Core.Sharing.ShiftPacket.NewKey());
+        return 0;
+    case "packet":   // testing: the text for a week — packet 2027-01-10 09:00-17:00 - ? 13:00-21:00 - - - <key>
+    {
+        if (args.Length < 10) { Console.Error.WriteLine("packet needs a week start, seven days (HH:mm-HH:mm, - or ?) and a key"); return 2; }
         var days = args[2..9].Select(a => a == "?" ? ShiftScanner.Core.Storage.CoworkerDay.Unreadable
             : a == "-" ? ShiftScanner.Core.Storage.CoworkerDay.None
             : new ShiftScanner.Core.Storage.CoworkerDay(TimeOnly.Parse(a.Split('-')[0]), TimeOnly.Parse(a.Split('-')[1]))).ToArray();
-        Console.WriteLine(ShiftScanner.Core.Sharing.ShiftMessage.Compose(DateOnly.Parse(args[1]), new ShiftScanner.Core.Storage.CoworkerRow("x", days)));
+        Console.WriteLine(ShiftScanner.Core.Sharing.ShiftMessage.Compose(DateOnly.Parse(args[1]), new ShiftScanner.Core.Storage.CoworkerRow("x", days), args[9]));
         return 0;
     }
     case "qr":   // testing: write a share code picture — qr "Last, First" 5551234567 out.png
     {
-        if (args.Length < 4) { Console.Error.WriteLine("qr needs a name, a phone number and an output file"); return 2; }
-        using var code = ShiftScanner.Core.Sharing.QrCode.Render(new ShiftScanner.Core.Sharing.ShareCode(args[1], args[2]).ToText());
+        if (args.Length < 5) { Console.Error.WriteLine("qr needs a name, a phone number, an output file and a key"); return 2; }
+        using var code = ShiftScanner.Core.Sharing.QrCode.Render(new ShiftScanner.Core.Sharing.ShareCode(args[1], args[2], args[4]).ToText());
         OpenCvSharp.Cv2.ImWrite(args[3], code);
         return 0;
     }

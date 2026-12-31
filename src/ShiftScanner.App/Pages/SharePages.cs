@@ -29,9 +29,10 @@ public sealed class MyCodePage : ContentPage
                 return;
             }
             p.MyPhone = ShareCode.CleanPhone(phone.Text);
+            p.ShareKey ??= ShiftPacket.NewKey();   // made once, on this phone
             s.Config.Save(p);
             phone.Unfocus();
-            using var qr = QrCode.Render(new ShareCode(p.PrintedName, p.MyPhone).ToText());
+            using var qr = QrCode.Render(new ShareCode(p.PrintedName, p.MyPhone, p.ShareKey).ToText());
             code.Source = AppState.ToPng(qr);
             under.Text = $"{p.PrintedName} · {p.MyPhone}";
             code.IsVisible = under.IsVisible = true;
@@ -70,8 +71,35 @@ public sealed class MyCodePage : ContentPage
                 Title("Get your shifts by text"),
                 Body("A coworker who has this app photographs this code once. After that, each time they scan the schedule, their app offers to text you your shifts.", Muted),
                 new VerticalStackLayout { Spacing = 6, Children = { Body("Your mobile number", size: 14), phoneBox, problem } },
-                Card(new VerticalStackLayout { Spacing = 10, Children = { code, under, Small("The code holds only your name as printed on the schedule and this number. It is shown here and nowhere else; nothing is sent by this phone.") } }),
-                pickup),
+                Card(new VerticalStackLayout { Spacing = 10, Children = { code, under, Small("The code holds your name as printed on the schedule, this number and your key. The key locks the texts sent to you: only someone who photographed this code can send a week your app accepts. It is shown here and nowhere else."),
+                    TextButton("Make a new key", async () =>
+                    {
+                        if (!await DisplayAlert("Make a new key?", "Everyone who scanned your code before will have to scan the new one. Texts made with the old key will be refused.", "New key", "Cancel")) return;
+                        p.ShareKey = ShiftPacket.NewKey();
+                        s.Config.Save(p);
+                        Show();
+                    }) } }),
+                pickup,
+                Card(new VerticalStackLayout
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        Heading("Add a week from a text by hand"),
+                        Small("If the app isn't allowed to receive texts, copy the whole message in your texting app and paste it here.", Text),
+                        SecondaryButton("Paste a shift text", async () =>
+                        {
+                            var pasted = await DisplayPromptAsync("Paste the text", "Paste the whole message you were sent.", "Add", "Cancel", "Here are your shifts…");
+                            if (string.IsNullOrWhiteSpace(pasted)) return;
+                            var packet = ShiftPacket.TryDecode(pasted, p.ShareKey);
+                            if (packet.Outcome == ShiftPacket.Outcome.NoCode) { await DisplayAlert("No shifts found", "That text doesn't hold a complete Shift Scanner code. Copy the whole message and try again.", "OK"); return; }
+                            if (packet.Outcome == ShiftPacket.Outcome.WrongKey) { await DisplayAlert("Not made with your key", "That text wasn't made with your current key, so it was refused. Ask the sender to scan your code again.", "OK"); return; }
+                            var week = ShiftPacket.ToWeek(packet.WeekStart, packet.Days, p, null);
+                            if (s.Weeks.SaveReceived(week, DateTime.Now) is null) { await DisplayAlert("Already scanned", $"You scanned the week of {packet.WeekStart:MMM d} yourself, so your own scan was kept.", "OK"); return; }
+                            await DisplayAlert("Week added", $"The week of {packet.WeekStart:MMM d} is on your home screen.", "OK");
+                        }),
+                    },
+                })),
             PrimaryButton("Show my code", () => { Show(); return Task.CompletedTask; }),
             SecondaryButton("Back", () => Navigation.PopAsync()));
         phone.Completed += (_, _) => Show();
@@ -152,7 +180,7 @@ public sealed class FollowersPage : ContentPage
                 $"After each schedule you scan, you'll get a button to text their shifts to {code.Phone}. The message opens in your texting app and you press send. Your carrier's usual text charges apply.",
                 "Add", "Cancel")) return;
         s.Profile.Followers.RemoveAll(f => f.Phone == code.Phone || NameMatcher.Score(f.Name, code.Name) >= 0.95);
-        s.Profile.Followers.Add(new Follower(code.Name, code.Phone));
+        s.Profile.Followers.Add(new Follower(code.Name, code.Phone, code.Key));
         s.Config.Save(s.Profile);
         Fill();
     }

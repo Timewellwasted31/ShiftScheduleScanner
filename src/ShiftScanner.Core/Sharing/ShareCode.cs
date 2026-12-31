@@ -8,24 +8,27 @@ using ZXing.QrCode;
 namespace ShiftScanner.Core.Sharing;
 
 /// <summary>A coworker who asked, by showing their code, to be texted their shifts.</summary>
-public sealed record Follower(string Name, string Phone);
+/// <param name="Key">Their key from the code (base64); texts to them are locked with it.</param>
+public sealed record Follower(string Name, string Phone, string Key = "");
 
 /// <summary>
-/// What a share code holds: the name as printed on the schedule and the phone number to text.
-/// Nothing else, and nothing goes online: the code is shown on one phone and photographed by another.
+/// What a share code holds: the name as printed on the schedule, the phone number to text, and that
+/// person's key. The key passes from one phone to the other only through this code, shown on one
+/// screen and photographed by the other; it is never put in a text. Nothing goes online.
 /// </summary>
-public sealed record ShareCode(string Name, string Phone)
+public sealed record ShareCode(string Name, string Phone, string Key)
 {
-    private const string Prefix = "SHIFTSCAN1";
+    private const string Prefix = "SHIFTSCAN2";
 
-    public string ToText() => $"{Prefix}\n{Name.Trim()}\n{CleanPhone(Phone)}";
+    public string ToText() => $"{Prefix}\n{Name.Trim()}\n{CleanPhone(Phone)}\n{Key}";
 
     public static ShareCode? TryParse(string? text)
     {
         var lines = (text ?? "").Split('\n').Select(l => l.Trim()).ToArray();
-        if (lines.Length != 3 || lines[0] != Prefix) return null;
+        if (lines.Length != 4 || lines[0] != Prefix) return null;
         var phone = CleanPhone(lines[2]);
-        return lines[1].Count(char.IsLetter) >= 2 && IsPhone(phone) ? new ShareCode(lines[1], phone) : null;
+        return lines[1].Count(char.IsLetter) >= 2 && IsPhone(phone) && ShiftPacket.KeyBytes(lines[3]) is not null
+            ? new ShareCode(lines[1], phone, lines[3]) : null;
     }
 
     /// <summary>Digits, with a leading + kept.</summary>
@@ -102,8 +105,8 @@ public static class ShiftMessage
     /// One short text: a plain sentence for the person, then the week as a compact code that their
     /// Shift Scanner picks up by itself.
     /// </summary>
-    public static string Compose(DateOnly weekStart, CoworkerRow row) =>
-        $"Here are your shifts for the week of {Day(weekStart, "MMM d")}. Open Shift Scanner to see them. {ShiftPacket.Encode(weekStart, row.Days)}";
+    public static string Compose(DateOnly weekStart, CoworkerRow row, string key) =>
+        $"Here are your shifts for the week of {Day(weekStart, "MMM d")}. Open Shift Scanner to see them. {ShiftPacket.Encode(weekStart, row.Days, key)}";
 
     private static string Day(DateOnly d, string format) => d.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
 }
