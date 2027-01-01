@@ -1,33 +1,73 @@
-# Installing Shift Scanner on an iPhone (free Apple ID, re-signed weekly)
+# Shift Scanner on an iPhone
 
-The iPhone build is an unsigned `.ipa` file made by the "iPhone build" workflow (Actions tab › iPhone
-build › latest run › Artifacts › `ShiftScanner-unsigned-ipa`). Apple only lets signed apps run, so a
-tool on a PC signs it with your Apple ID and copies it to the phone.
+There are two ways, both free.
 
-**Limits of the free route**
-- The app stops opening after 7 days until it is signed again from the PC.
-- A free Apple ID can have 3 such apps on a phone at a time.
-- Each iPhone has to be plugged into the PC (or be on the same Wi-Fi for refreshes) and signed with an Apple ID.
+| | Web app | Full iPhone app |
+| --- | --- | --- |
+| How it gets on the phone | Open the page in Safari, Share › Add to Home Screen | Signed with your own Apple Account, using a computer once |
+| Expires | Never | Every 7 days unless renewed; SideStore renews it automatically |
+| Calendar | Makes a calendar file; the iPhone asks before adding the shifts | Writes the shifts straight into the calendar |
+| Tested | In desktop browsers; not yet on an iPhone | Builds; never run on an iPhone |
 
-**One-time setup on the Windows PC**
-1. Install iTunes and iCloud for Windows from Apple's own website (the Microsoft Store versions do not
-   work with the signing tool).
-2. Install Sideloadly (sideloadly.io). AltStore works the same way if you prefer it.
+Most people only need the web app. The same steps as below are inside it, with tick boxes:
+Options › iPhone app.
 
-**Each install**
-1. Plug the iPhone into the PC with a cable, unlock it, and tap "Trust" when it asks.
-2. Open Sideloadly, drag the `.ipa` onto it, and choose the iPhone.
-3. Enter an Apple ID and press Start. Sideloadly asks for that Apple ID's password and sends it to Apple
-   to sign the app; many people use a separate Apple ID for this.
-4. On the iPhone: Settings › General › VPN & Device Management › tap the Apple ID › Trust.
-5. On iOS 16 or later, also turn on Settings › Privacy & Security › Developer Mode and restart the phone.
-6. Open Shift Scanner.
+## Web app
 
-**Every week**
-Repeat steps 1–3 (or leave Sideloadly's automatic refresh on with the phone on the same Wi-Fi). Your
-setup and weeks stay on the phone as long as the app isn't deleted.
+1. Open the Shift Scanner page in Safari.
+2. Tap the Share button, then "Add to Home Screen".
+3. Open Shift Scanner from the new icon and set it up.
 
-**What differs from Android**
+Opening it from the Home Screen icon matters: the iPhone then keeps the app's saved setup and weeks.
+Everything is read on the phone; the photo is never uploaded.
+
+## Full iPhone app, with automatic renewal
+
+Apple only lets an app installed for free run for 7 days per signing. SideStore is an app that lives on
+the iPhone, signs Shift Scanner with your Apple Account and renews it in the background, so nothing has
+to be done each week. A computer is needed once.
+
+Limits Apple sets for free accounts: 3 such apps on a phone at once (SideStore is one of them).
+
+**Once: put SideStore on the iPhone.** Follow SideStore's own guide, which is kept up to date:
+https://docs.sidestore.io/docs/installation/prerequisites. In short:
+
+1. On the iPhone, set up the VPN the guide asks for. It stays on the phone and sends nothing out.
+2. On the computer, install iloader (linked from the guide).
+3. Plug the iPhone in, open iloader, sign in with your Apple Account, and choose "Install SideStore".
+4. On the iPhone: Settings › General › VPN & Device Management › trust your Apple Account; then
+   Settings › Privacy & Security › Developer Mode › on (the phone restarts).
+5. Turn the VPN on, open SideStore, sign in with the same Apple Account, and tap the "7 DAYS" counter
+   beside SideStore once.
+
+**Once: add Shift Scanner.**
+
+1. On the iPhone, download `ShiftScanner.ipa` from the project's newest release.
+2. With the VPN on, open SideStore › My Apps › +, and pick the file.
+
+**Make the renewal automatic.**
+
+- SideStore renews its apps in the background when the iPhone is on Wi-Fi with the VPN on.
+- To be sure, add a daily automation in the Shortcuts app: Automation › + › Time of Day, daily, run
+  without asking; actions "Set VPN" (on) and then SideStore's "Refresh All Apps". If Shortcuts reports
+  that the refresh took too long, SideStore › Settings › View Refresh Attempts usually shows it worked.
+- After an iOS update the link between SideStore and the phone can expire. SideStore then can't renew
+  until the computer is used once more (their guide: replacing the pairing file).
+
+If 7 days pass without a renewal the app stops opening. Nothing is lost: open SideStore with the VPN on
+and tap the counter beside Shift Scanner.
+
+### With a Windows PC instead of SideStore
+
+Sideloadly (sideloadly.io) signs and installs the `.ipa` from the PC, and its background service renews
+the app when the iPhone is on the same Wi-Fi as the PC with its screen on, or plugged in. It needs
+iTunes and iCloud for Windows from Apple's own website (not the Microsoft Store versions).
+
+### What differs from Android
+
 - A shift text can't be picked up automatically (iOS doesn't let apps read texts): copy the message and
   use Options › My code › Paste a shift text.
-- No update notice: a new version means a new `.ipa`, signed the same way.
+- No update notice: a new version means adding the new `.ipa` in SideStore.
+
+SideStore, iloader and Sideloadly are separate projects, not part of Shift Scanner. Your Apple Account
+password is typed into those tools, never into Shift Scanner.

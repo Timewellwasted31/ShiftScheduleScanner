@@ -12,6 +12,8 @@ rules do all the interpretation.
 | --- | --- |
 | `src/ShiftScanner.Core` | Platform-independent library (net8.0): models, profile, parser, image pipeline, OCR behind `IOcrEngine` |
 | `src/ShiftScanner.Cli` | Console runner: `scan`, `synth`, `profile` |
+| `src/ShiftScanner.App` | The phone app (.NET MAUI): Android, and an iPhone target |
+| `src/ShiftScanner.Web` | The same app as a web page: the Core library compiled to WebAssembly, run in the browser |
 | `tests/ShiftScanner.Samples` | The expected-results table as data, plus the synthetic schedule photo generator |
 | `tests/ShiftScanner.Tests` | xUnit: parser tests (text only) and image tests (synthetic and real photos) |
 | `tessdata/eng.traineddata` | Tesseract English model (tessdata_best) |
@@ -110,7 +112,47 @@ library is built on a Mac (`native/ios/build.sh`).
 unsigned `.ipa` as the run's artifact. That build succeeds; the `.ipa` contains the app, the OpenCV
 framework, Tesseract and the English model. It has not been installed or started on an iPhone yet, so
 everything at run time (camera, text reading, calendar, swipes) is untested. Installing needs Apple
-signing: see `docs/INSTALL-IPHONE.md` for the free weekly route.
+signing: see `docs/INSTALL-IPHONE.md` for the free route with automatic renewal.
+
+### Web app (any phone, nothing to install)
+
+`src/ShiftScanner.Web` is the whole app as a web page, for iPhones in particular: Apple has no free way
+to install an app that keeps working, but a page added to the Home Screen does. Nothing is rewritten:
+the Core library runs in the browser as WebAssembly (.NET 10, `Microsoft.NET.Sdk.WebAssembly`), with
+the `OpenCvSharp4.runtime.wasm` build of OpenCV and the Tesseract engine compiled for the browser
+(`tesseract.js-core`) using the same English model. The photo is decoded and read on the device; the
+page has no server side and sends nothing anywhere.
+
+- `Session.cs` / `ConfirmSteps.cs`: every screen's content and answers, the same wording and rules as
+  the phone app (setup questions on the photo, weeks, coworkers, codes, shift texts).
+- `wwwroot/worker.js`: runs the reading off the page's main thread and keeps the app's small files
+  (profile, layout, weeks, `coworkers.bin`) in the browser's own storage (IndexedDB).
+- `wwwroot/app.js`: the screens. `wwwroot/sw.js`: keeps the app's files so it opens offline.
+
+What differs from the phone app: shifts reach the calendar as a calendar file (`.ics`, with the
+reminders) that the phone's calendar asks to add; a shift text is pasted in; there is no update check
+(the page updates itself). Coworkers' rows are read one row at a time so the page stays usable.
+
+Build and try it locally:
+
+```
+dotnet workload install wasm-tools
+dotnet publish src/ShiftScanner.Web -c Release -o out/web
+python -m http.server 8377 --directory out/web/wwwroot
+```
+
+`.github/workflows/web.yml` builds it and publishes it with GitHub Pages (Settings › Pages › Source:
+"GitHub Actions" has to be chosen once). A camera and the offline copy need the page served over https,
+which Pages does.
+
+Checked in a desktop browser with a real schedule photo: setup, the weekly scan (same week, same 40 h
+and the same coworker count as the Android app), the calendar file, a pasted shift text, a share code
+read from a picture. A scan takes about 18 s on a desktop PC; a phone will be slower. Not yet opened on
+an iPhone or an Android phone, so the camera button, "Add to Home Screen", the calendar file's hand-off
+and the speed there are untested.
+
+The full iPhone app can also be kept running for free: SideStore signs it on the phone and renews it
+automatically. The steps are in `docs/INSTALL-IPHONE.md` and inside the web app (Options › iPhone app).
 
 The app goes online for one thing only: once a day it asks the project's public release page for the
 newest version number (`UpdateService`: one request that follows no redirect and reads the version from

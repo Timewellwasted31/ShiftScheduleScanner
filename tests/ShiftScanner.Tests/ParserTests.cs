@@ -675,3 +675,53 @@ public class UpdateCheckTests
     public void Only_a_later_version_counts_as_an_update(string installed, string latest, bool newer) =>
         Assert.Equal(newer, UpdateCheck.IsNewer(installed, Version.Parse(latest)));
 }
+
+public class CalendarFileTests
+{
+    private static readonly UserProfile Profile = SampleProfile.Create();
+
+    private static PlannedEvent Event(int day, int hour, int hours, string title, params int[] reminders)
+    {
+        var start = ShiftTimes.ToInstant(new DateOnly(2027, 1, day), new TimeOnly(hour, 0), Profile.TimeZone);
+        return new PlannedEvent(new DateOnly(2027, 1, day), title, start, start.AddHours(hours), reminders, "Added by Shift Scanner from your schedule photo.");
+    }
+
+    [Fact]
+    public void Each_shift_becomes_one_event_in_utc_with_its_reminders()
+    {
+        var made = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+        var text = IcsWriter.Write([Event(4, 9, 9, "Work Shift – CSR", 1440, 60), Event(5, 13, 8, "Work Shift – CSR")], made);
+        var lines = text.Split("\r\n");
+
+        Assert.Equal("BEGIN:VCALENDAR", lines[0]);
+        Assert.Equal("END:VCALENDAR", lines[^2]);
+        Assert.Equal(2, lines.Count(l => l == "BEGIN:VEVENT"));
+        Assert.Equal(2, lines.Count(l => l == "BEGIN:VALARM"));
+        // 9:00 in Toronto in January is 14:00 UTC.
+        Assert.Contains("DTSTART:20270104T140000Z", lines);
+        Assert.Contains("DTEND:20270104T230000Z", lines);
+        Assert.Contains("TRIGGER:-PT1440M", lines);
+        Assert.Contains("TRIGGER:-PT60M", lines);
+        Assert.Contains("DTSTAMP:20261231T120000Z", lines);
+    }
+
+    [Fact]
+    public void A_shift_keeps_its_id_so_a_second_file_updates_it()
+    {
+        var first = IcsWriter.Write([Event(4, 9, 9, "Work Shift – CSR")], DateTimeOffset.UtcNow);
+        var second = IcsWriter.Write([Event(4, 10, 8, "Work Shift – Shift Leader")], DateTimeOffset.UtcNow.AddDays(1));
+        Assert.Contains("UID:shift-20270104@shift-scanner", first);
+        Assert.Contains("UID:shift-20270104@shift-scanner", second);
+    }
+
+    [Fact]
+    public void Text_is_escaped_and_long_lines_are_folded()
+    {
+        var title = "Corner Market, Main; Shift – " + new string('x', 90);
+        var text = IcsWriter.Write([Event(4, 9, 9, title)], DateTimeOffset.UtcNow);
+        Assert.Contains(@"SUMMARY:Corner Market\, Main\; Shift", text);
+        Assert.All(text.Split("\r\n"), l => Assert.True(System.Text.Encoding.UTF8.GetByteCount(l) <= 75, l));
+        // Unfolding gives the whole title back.
+        Assert.Contains(new string('x', 90), text.Replace("\r\n ", ""));
+    }
+}

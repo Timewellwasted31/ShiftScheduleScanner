@@ -1,0 +1,15 @@
+{
+  "name": "Shift Scanner",
+  "short_name": "Shift Scanner",
+  "description": "Photograph the schedule posted at work and get your shifts, ready for your calendar.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F5F1",
+  "theme_color": "#F6F5F1",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

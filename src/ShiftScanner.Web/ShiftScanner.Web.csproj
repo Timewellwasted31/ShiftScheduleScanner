@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <WasmBuildNative>true</WasmBuildNative>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <Version>0.4.0</Version>
+    <!-- The OpenCV library is built with a newer Emscripten than .NET 10 ships; its feature list stops the older
+         wasm-opt, which only runs from -O2 up. -->
+    <EmccLinkOptimizationFlag>-O1</EmccLinkOptimizationFlag>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Screen data and stored files are written as JSON by reflection, so the app's own code is kept whole.
+         The image library's wrapper is still trimmed to the calls actually used: the browser build of the
+         native library does not hold every OpenCV module. -->
+    <TrimmerRootAssembly Include="ShiftScanner.Core" />
+    <TrimmerRootAssembly Include="ShiftScanner.Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ShiftScanner.Core\ShiftScanner.Core.csproj" />
+    <PackageReference Include="OpenCvSharp4.runtime.wasm" Version="4.14.0.20261127" />
+  </ItemGroup>
+
+  <!-- The text reader's English model is the repository's one copy (tessdata/), put beside the reader's
+       files before the page's files are collected. -->
+  <Target Name="CopyEnglishModel" BeforeTargets="ResolveProjectStaticWebAssets;ResolveStaticWebAssetsInputs;BeforeBuild">
+    <Copy SourceFiles="..\..\tessdata\eng.traineddata" DestinationFolder="wwwroot\ocr" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- The package's library file is libOpenCvSharpExtern.a while the calls name "OpenCvSharpExtern"; without this
+       the generated call table for it is empty. -->
+  <Target Name="NameOpenCvForPInvoke" BeforeTargets="_GenerateManagedToNative">
+    <ItemGroup>
+      <_WasmPInvokeModules Include="OpenCvSharpExtern" />
+    </ItemGroup>
+  </Target>
+
+</Project>

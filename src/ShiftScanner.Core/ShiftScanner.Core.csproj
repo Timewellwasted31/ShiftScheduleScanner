@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- The developer console uses the scanner's internal steps for its testing commands. -->
     <InternalsVisibleTo Include="ShiftScanner.Cli" />
+    <!-- The web build releases a finished scan's pictures itself (browser memory is small). -->
+    <InternalsVisibleTo Include="ShiftScanner.Web" />
   </ItemGroup>
 
   <ItemGroup>

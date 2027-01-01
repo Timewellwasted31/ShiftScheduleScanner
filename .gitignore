@@ -16,3 +16,5 @@ fixtures/local.txt
 # iPhone native build leftovers
 native/ios/work/
 native/ios/OpenCvSharpExtern.xcframework/
+# Web app: copied from tessdata/ at build time
+src/ShiftScanner.Web/wwwroot/ocr/eng.traineddata
