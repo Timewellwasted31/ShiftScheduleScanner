@@ -219,7 +219,7 @@ public sealed class OptionsPage : ContentPage
                 Title("Options"),
                 Option("🔳", "My code", "Show the code a coworker scans to text you your shifts.", () => new MyCodePage()),
                 Option("💬", "People I text", "Coworkers who get their shifts from your scans.", () => new FollowersPage()),
-                Option("📲", "Share the app", "Show a code that downloads Shift Scanner onto another phone.", () => new ShareAppPage()),
+                Option("📲", "Share the app", "Show a code that puts Shift Scanner on another phone, Android or iPhone.", () => new ShareAppPage()),
                 Option("👤", "Profile and setup", "Your details, how the schedule is read, calendar, coworkers.", () => new SettingsPage())),
             SecondaryButton("Back", () => Navigation.PopAsync()));
         OnSwipe(this, SwipeDirection.Right, () => Navigation.PopAsync());
@@ -232,16 +232,47 @@ public sealed class ShareAppPage : ContentPage
     /// <summary>Always the newest published build: the release file keeps this exact name.</summary>
     public const string DownloadUrl = UpdateService.DownloadUrl;
 
+    /// <summary>The browser version: the page an iPhone opens in Safari and adds to its Home Screen.</summary>
+    public const string WebUrl = "https://timewellwasted31.github.io/ShiftScheduleScanner/";
+
     public ShareAppPage()
     {
-        using var qr = QrCode.Render(DownloadUrl);
-        var code = new Image { Source = AppState.ToPng(qr), WidthRequest = 300, HeightRequest = 300, HorizontalOptions = LayoutOptions.Center };
+        var code = new Image { WidthRequest = 300, HeightRequest = 300, HorizontalOptions = LayoutOptions.Center };
+        var address = Small("").Center();
+        var how = Body("", Muted);
+        var note = Small("");
+        var android = Pill("Android phone", true);
+        var iphone = Pill("iPhone");
+
+        void Show(bool forIphone)
+        {
+            var url = forIphone ? WebUrl : DownloadUrl;
+            using var qr = QrCode.Render(url);
+            code.Source = AppState.ToPng(qr);
+            address.Text = url;
+            how.Text = forIphone
+                ? "Point the iPhone's camera at this code. It opens Shift Scanner in Safari: nothing to install. Then tap Share and \"Add to Home Screen\" so it opens like an app and keeps its saved weeks."
+                : "Point another Android phone's camera at this code. It opens the download of the newest Shift Scanner for Android; tapping the downloaded file installs it.";
+            note.Text = forIphone
+                ? "This phone sends nothing: the iPhone loads the page from the project's public website, and its photos are read on the iPhone itself."
+                : "The first time, Android asks that phone to allow installing from its browser. This phone sends nothing: the other phone downloads the app from the project's public release page.";
+            foreach (var (pill, on) in new[] { (android, !forIphone), (iphone, forIphone) })
+            {
+                pill.BackgroundColor = on ? Primary : OkSoft;
+                pill.TextColor = on ? Colors.White : Primary;
+            }
+        }
+
+        android.Clicked += (_, _) => Show(false);
+        iphone.Clicked += (_, _) => Show(true);
+        Show(false);
         Ui.Page(this, Stack(
                 Small("OPTIONS", Primary),
                 Title("Share the app"),
-                Body("Point another Android phone's camera at this code. It opens the download of the newest Shift Scanner for Android; tapping the downloaded file installs it.", Muted),
-                Card(new VerticalStackLayout { Spacing = 10, Children = { code, Small(DownloadUrl).Center() } }),
-                Small("The first time, Android asks that phone to allow installing from its browser. This phone sends nothing: the other phone downloads the app from the project's public release page.")),
+                new HorizontalStackLayout { Spacing = 8, Children = { android, iphone } },
+                how,
+                Card(new VerticalStackLayout { Spacing = 10, Children = { code, address } }),
+                note),
             SecondaryButton("Back", () => Navigation.PopAsync()));
         OnSwipe(this, SwipeDirection.Right, () => Navigation.PopAsync());
     }

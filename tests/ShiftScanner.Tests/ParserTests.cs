@@ -568,6 +568,15 @@ public class NextShiftTests
 
 public class ShareCodeTests
 {
+    [Theory]
+    [InlineData("https://timewellwasted31.github.io/ShiftScheduleScanner/")]
+    [InlineData("https://github.com/Timewellwasted31/ShiftScheduleScanner/releases/latest/download/ShiftScanner.apk")]
+    public void The_share_the_app_addresses_read_back_from_their_codes(string address)
+    {
+        using var qr = QrCode.Render(address);
+        Assert.Equal(address, QrCode.Read(qr));
+    }
+
     [Fact]
     public void A_share_code_survives_being_photographed()
     {
