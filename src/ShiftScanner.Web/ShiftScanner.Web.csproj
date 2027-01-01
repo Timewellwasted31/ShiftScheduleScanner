@@ -9,7 +9,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <WasmBuildNative>true</WasmBuildNative>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
-    <Version>0.4.1</Version>
+    <Version>0.4.2</Version>
     <!-- The OpenCV library is built with a newer Emscripten than .NET 10 ships; its feature list stops the older
          wasm-opt, which only runs from -O2 up. -->
     <EmccLinkOptimizationFlag>-O1</EmccLinkOptimizationFlag>
