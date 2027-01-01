@@ -1,6 +1,7 @@
 // Shift Scanner in the browser: the screens. All reading and storage happens in worker.js, on this device.
 const app = document.getElementById('app');
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function testFlag(name) { try { return localStorage.getItem(name) === '1'; } catch { return false; } }   // for checking iPhone-only screens on a desktop
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || testFlag('test-ios');
 const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const ANDROID_APK = 'https://github.com/Timewellwasted31/ShiftScheduleScanner/releases/latest/download/ShiftScanner.apk';
 const IPHONE_IPA = 'https://github.com/Timewellwasted31/ShiftScheduleScanner/releases/latest/download/ShiftScanner.ipa';
@@ -155,7 +156,27 @@ async function pixelsOf(file) {
 }
 
 // ---- screens: first run ----
+// An iPhone keeps a Home Screen app's data apart from Safari's, so anything set up in Safari is not there
+// when the icon is opened. The Home Screen step therefore comes before setup.
+let setUpInBrowser = false;
+function AddToHomeFirst() {
+  const step = text => h('div', {}, h('div', { class: 'grow' }, text));
+  page([
+    h('div', { style: 'height:20px' }),
+    h('div', { style: 'width:84px;height:84px;border-radius:22px;background:var(--primary);display:flex;align-items:center;justify-content:center;font-size:40px' }, '📅'),
+    title('First, add it to your Home Screen'),
+    h('p', { class: 'muted', style: 'font-size:17px' }, 'Do this before setting up. The iPhone keeps the Home Screen app separate from Safari, so a setup done here would have to be done again.'),
+    card([h('div', { class: 'steps-list' },
+      step("Tap the Share button (the square with an arrow) in Safari. If you don't see it, tap ••• first."),
+      step('Scroll down and tap "Add to Home Screen", then "Add".'),
+      step('Close Safari and open Shift Scanner from its new icon.'),
+      step('Set up there. It opens like an app and keeps your weeks.'))]),
+    small('Not in Safari? Open this page in Safari first: other iPhone browsers may not offer "Add to Home Screen".'),
+  ], [textButton('Set up here in the browser instead', () => { setUpInBrowser = true; show(Welcome, {}, true); })]);
+}
+
 async function Welcome() {
+  if (isIOS && !standalone && !setUpInBrowser) return AddToHomeFirst();
   const point = (icon, head, text) => h('div', { class: 'row', style: 'align-items:flex-start;gap:12px' }, h('div', { style: 'font-size:22px' }, icon), h('div', { class: 'grow' }, heading(head), small(text)));
   page([
     h('div', { style: 'height:20px' }),
@@ -173,7 +194,8 @@ async function Welcome() {
 function installCard() {
   if (!isIOS || standalone) return null;
   return card([heading('Add it to your Home Screen'),
-    small('In Safari, tap the Share button, then "Add to Home Screen". Open Shift Scanner from the new icon: it works like an app, and the iPhone keeps its saved weeks.', 'ink')], 'ok');
+    small('In Safari, tap the Share button, then "Add to Home Screen". Open Shift Scanner from the new icon: it works like an app.', 'ink'),
+    small('The Home Screen app keeps its own data, separate from Safari: the setup and weeks saved here stay here, and setup is done once more there.', 'ink')], 'ok');
 }
 
 async function Profile({ edit }) {
@@ -548,6 +570,7 @@ async function Settings() {
         if (await confirmBox("Coworkers' shifts", 'Delete all the coworker shifts stored on this device? Your own weeks are kept.', 'Delete')) { await call('coworkersClear'); show(Settings, {}, true); }
       }) : null]),
     card([heading('Where everything is kept'), small("In this browser's storage on this device, and nowhere else. Clearing this site's data in the browser's settings removes your setup and weeks.", 'ink')]),
+    h('button', { class: 'small', style: 'background:none;align-self:center;padding:14px 8px;text-decoration:underline', onclick: askIPhoneApp }, 'Advanced: full iPhone app'),
   ], [secondary('Back', back)]);
 }
 
@@ -610,7 +633,6 @@ async function Options() {
     option('🔳', 'My code', 'Show the code a coworker scans to text you your shifts.', MyCode),
     option('💬', 'People I text', 'Coworkers who get their shifts from your scans.', Followers),
     option('📲', 'Share the app', 'Show a code that opens Shift Scanner on another phone.', ShareApp),
-    option('🍏', 'iPhone app (optional)', 'Put the full iPhone app on for free, with automatic weekly renewal.', IPhoneApp),
     option('👤', 'Profile and setup', 'Your details, how the schedule is read, coworkers.', Settings),
   ], [secondary('Back', back)]);
   swipes.right = back;
@@ -637,6 +659,21 @@ async function ShareApp() {
 
 // The full iPhone app, put on for free. Apple lets a free app run seven days per signing, so the steps
 // use SideStore, which signs it on the phone and renews it by itself. Ticks are remembered on this device.
+// The steps are too much for most people, so the way in is a small link at the bottom of Profile, and it
+// asks first whether the words the steps use are familiar.
+async function askIPhoneApp() {
+  const terms = ['Sideloading an app, and what an .ipa file is', 'Setting up a VPN profile on the iPhone', 'Developer Mode, and trusting a developer app in Settings',
+    'Signing an app with your own Apple Account, and the 7-day limit', 'A pairing file between the iPhone and a computer', 'Building an automation in the Shortcuts app'];
+  const go = await sheet(close => [
+    h('h2', { class: 'warn' }, 'Only for very experienced users'),
+    body("You don't need this. The page you're using now does the same job on an iPhone and never expires."),
+    body('Putting the full app on an iPhone for free takes a computer, about an hour, and several other tools. It can stop working after an iPhone update, and nobody can help if a step goes wrong.'),
+    card([heading('Are you familiar with all of these?'), h('div', { class: 'list' }, terms.map(t => h('div', { class: 'small ink' }, t)))], 'bad'),
+    primary('No, take me back', () => close(false)),
+    textButton('Yes, I know all of these', () => close(true))]);
+  if (go) show(IPhoneApp);
+}
+
 async function IPhoneApp() {
   const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener', style: 'color:var(--primary);font-weight:700' }, text);
   let done = {};
@@ -648,7 +685,7 @@ async function IPhoneApp() {
   };
   const part = (head, ...kids) => card([heading(head), h('div', { class: 'list' }, kids)]);
   page([
-    label('OPTIONS'), title('The iPhone app'),
+    label('PROFILE · ADVANCED'), title('The iPhone app'),
     body("You don't need this: the page you're using now does the same job on an iPhone and never expires. The full app adds one thing, putting shifts straight into your calendar without a file.", 'muted'),
     card([heading('How the free route works'),
       small('Apple only lets an app installed for free run for 7 days at a time. An app called SideStore, which lives on your iPhone, signs Shift Scanner with your own Apple Account and renews it by itself before the 7 days are up. A computer is needed once, to put SideStore on.', 'ink'),

@@ -9,8 +9,10 @@ There are two ways, both free.
 | Calendar | Makes a calendar file; the iPhone asks before adding the shifts | Writes the shifts straight into the calendar |
 | Tested | In desktop browsers; not yet on an iPhone | Builds; never run on an iPhone |
 
-Most people only need the web app. The same steps as below are inside it, with tick boxes:
-Options › iPhone app.
+Most people only need the web app. The full app is for very experienced users only: it takes a computer,
+several other tools and terms like sideloading, VPN profiles and Developer Mode. The same steps as below
+are inside the web app, with tick boxes:
+Profile, at the very bottom: "Advanced: full iPhone app".
 
 ## Web app
 
@@ -18,7 +20,8 @@ Options › iPhone app.
 2. Tap the Share button, then "Add to Home Screen".
 3. Open Shift Scanner from the new icon and set it up.
 
-Opening it from the Home Screen icon matters: the iPhone then keeps the app's saved setup and weeks.
+Add it to the Home Screen before setting up: the iPhone keeps the Home Screen app's data separate from
+Safari's, so a setup done in Safari would have to be done again. The page says so on first opening.
 Everything is read on the phone; the photo is never uploaded.
 
 ## Full iPhone app, with automatic renewal

@@ -152,7 +152,7 @@ an iPhone or an Android phone, so the camera button, "Add to Home Screen", the c
 and the speed there are untested.
 
 The full iPhone app can also be kept running for free: SideStore signs it on the phone and renews it
-automatically. The steps are in `docs/INSTALL-IPHONE.md` and inside the web app (Options › iPhone app).
+automatically. The steps are in `docs/INSTALL-IPHONE.md` and inside the web app (a small "Advanced" link at the bottom of Profile, behind a warning).
 
 The app goes online for one thing only: once a day it asks the project's public release page for the
 newest version number (`UpdateService`: one request that follows no redirect and reads the version from
