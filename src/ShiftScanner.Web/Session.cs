@@ -79,6 +79,8 @@ internal sealed partial class Session
             "scan" => Scan(),
             "coworkerStep" => CoworkerStep(),
             "week" => _weeks.Load(Day(a, "week")) is { } w ? new { week = WeekView(w.Week, false, w) } : new { week = (object?)null },
+            "decide" => Decide(Day(a, "week"), Int(a, "day") ?? 0),
+            "decideAct" => DecideAct(a),
             "ics" => Ics(Day(a, "week")),
             "weekDelete" => WeekDelete(Day(a, "week")),
             "coworkers" => CoworkersView(Day(a, "week"), Str(a, "day")),
@@ -270,6 +272,7 @@ internal sealed partial class Session
             var result = scanner.Scan(_photo!, DateOnly.FromDateTime(DateTime.Today));
             // A week that was read is kept in the history; a photo that couldn't be read is only shown.
             var saved = result.Week.Days.Count == 7 ? _weeks.Save(result.Week, DateTime.Now) : null;
+            if (saved is not null) _weeks.KeepPictures(result.Week, result.RowCrops);   // only cells that need the user's decision
             if (saved is not null && (_profile!.KeepCoworkerShifts || _profile.Followers.Count > 0)) StartJob(scanner, result, saved);
             else Release(result);
             return new { week = WeekView(result.Week, false, saved), coworkers = _job is not null };
@@ -407,6 +410,7 @@ internal sealed partial class Session
                 };
                 return new
                 {
+                    decide = d.Kind == DayKind.Unresolved && !setup && saved is not null,
                     dow = d.Date.ToString("ddd", Inv), date = d.Date.ToString("MMM d", Inv), what, tone,
                     role = d.Kind == DayKind.Shift && d.PrintedRole is { } pr ? profile.LabelFor(pr) : "",
                 };
@@ -417,7 +421,99 @@ internal sealed partial class Session
                 : "The printed total matches the shifts I read.",
             flags = flags.Take(8).Select(f => (f.DayIndex is { } i && i < week.Days.Count ? $"{week.Days[i].Date.ToString("ddd", Inv)}: " : "") + f.Message).ToList(),
             calendar, coworkers,
+            // Days waiting for the user's answer, and the words for the way in.
+            pending = !setup && saved is not null ? WeekDecision.Pending(week) : [],
+            pendingText = !setup && saved is not null && WeekDecision.Pending(week) is { Count: > 0 } open
+                ? $"Tap to decide {string.Join(", ", open.Select(i => week.Days[i].Date.ToString("ddd", Inv)))}  ›" : null,
         };
+    }
+
+    // ---- a day the reader would not decide ----
+
+    private object Decide(DateOnly weekStart, int dayIndex)
+    {
+        if (_weeks.Load(weekStart) is not { } saved || dayIndex < 0 || dayIndex >= saved.Week.Days.Count) return new { error = "That week isn't stored any more." };
+        var week = saved.Week;
+        var day = week.Days[dayIndex];
+        var pending = WeekDecision.Pending(week);
+        var flags = week.Flags.Where(f => f.DayIndex == dayIndex && f.Severity != FlagSeverity.Info).Select(f => f.Message).ToList();
+        if (flags.Count == 0) flags.Add("This day could not be read clearly.");
+        var printedRole = WeekDecision.PrintedRoleText(day);
+        object? image = null;
+        if (_weeks.LoadPicture(weekStart, dayIndex) is { } p)
+        {
+            // Stored blue-green-red; the page draws red-green-blue with an opacity byte.
+            var rgba = new byte[p.Width * p.Height * 4];
+            for (int i = 0, o = 0; i < p.Bgr.Length; i += 3, o += 4)
+            {
+                rgba[o] = p.Bgr[i + 2]; rgba[o + 1] = p.Bgr[i + 1]; rgba[o + 2] = p.Bgr[i]; rgba[o + 3] = 255;
+            }
+            Image = rgba;
+            image = new { width = p.Width, height = p.Height };
+        }
+        return new
+        {
+            week = weekStart.ToString("yyyy-MM-dd", Inv), day = dayIndex,
+            label = pending.Count > 1 && pending.ToList().IndexOf(dayIndex) >= 0 ? $"NEEDS A LOOK · {pending.ToList().IndexOf(dayIndex) + 1} OF {pending.Count}" : "NEEDS A LOOK",
+            title = $"What's on {day.Date.ToString("dddd, MMM d", Inv)}?",
+            image,
+            caption = $"{day.Date.ToString("dddd", Inv)} in your row, from your photo",
+            noPicture = saved.ReceivedByText ? "This week came by text, so there is no photo of it. Check the posted schedule."
+                : "The picture of this cell isn't kept any more. Check the posted schedule, or scan the week again.",
+            flags,
+            read = string.IsNullOrWhiteSpace(day.RawText) ? null
+                : "I read: \"" + string.Join(" / ", day.RawText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) + "\"",
+            timesNote = day.Start is null ? "I couldn't read the times. Set them from the schedule." : "These are the times I read. Change them if they're wrong.",
+            start = (day.Start ?? new TimeOnly(9, 0)).ToString("HH:mm", Inv),
+            end = (day.End ?? new TimeOnly(17, 0)).ToString("HH:mm", Inv),
+            role = printedRole ?? "",
+            remember = printedRole is not null && week.Flags.Any(f => f.DayIndex == dayIndex && f.Code == FlagCode.UnknownRole)
+                ? $"Remember \"{printedRole}\" as a role, so it isn't asked again"
+                  + (WeekDecision.SameRoleOnly(week, dayIndex) is { Count: > 0 } also
+                      ? $". This also settles {string.Join(", ", also.Select(i => week.Days[i].Date.ToString("ddd", Inv)))}, which wait{(also.Count == 1 ? "s" : "")} only on this role." : "")
+                : null,
+        };
+    }
+
+    private object DecideAct(JsonElement a)
+    {
+        var weekStart = Day(a, "week");
+        var dayIndex = Int(a, "day") ?? -1;
+        if (_weeks.Load(weekStart) is not { } saved || dayIndex < 0 || dayIndex >= saved.Week.Days.Count) return new { error = "That week isn't stored any more." };
+        var week = saved.Week;
+        var profile = _profile!;
+        WeekResult decided;
+        if (Str(a, "kind") == "off") decided = WeekDecision.Off(week, dayIndex, profile, _template);
+        else
+        {
+            if (!TimeOnly.TryParseExact(Str(a, "start"), "HH:mm", Inv, System.Globalization.DateTimeStyles.None, out var from) ||
+                !TimeOnly.TryParseExact(Str(a, "end"), "HH:mm", Inv, System.Globalization.DateTimeStyles.None, out var to))
+                return new { error = "Set the start and end times from the schedule.", title = "Shift times" };
+            if (from == to) return new { error = "The start and end are the same. Set the times from the schedule.", title = "Shift times" };
+            var typed = (Str(a, "role") ?? "").Trim();
+            var roleName = typed;
+            var printedRole = WeekDecision.PrintedRoleText(week.Days[dayIndex]);
+            var unknown = printedRole is not null && week.Flags.Any(f => f.DayIndex == dayIndex && f.Code == FlagCode.UnknownRole);
+            var learned = unknown && typed.Length > 0 && a.TryGetProperty("remember", out var r) && r.ValueKind == JsonValueKind.True;
+            var also = learned ? WeekDecision.SameRoleOnly(week, dayIndex) : [];
+            if (learned)
+            {
+                // Learned the same way setup learns a role: the printed text, and the short name to show.
+                profile.Roles.RemoveAll(m => string.Equals(m.Printed, printedRole, StringComparison.OrdinalIgnoreCase));
+                profile.Roles.Add(new RoleMapping(printedRole!, typed));
+                _config.Save(profile);
+                roleName = printedRole!;
+            }
+            decided = WeekDecision.Shift(week, dayIndex, from, to, roleName, profile, _template);
+            decided = WeekDecision.SettleSameRole(decided, also, roleName, profile, _template);
+            foreach (var i in also) _weeks.DeletePicture(weekStart, i);
+        }
+        saved.Week = decided;
+        saved.AddedToCalendarAt = null;   // a changed week needs its calendar file made again
+        _weeks.Save(saved);
+        _weeks.DeletePicture(weekStart, dayIndex);
+        var left = WeekDecision.Pending(decided);
+        return new { ok = true, week = weekStart.ToString("yyyy-MM-dd", Inv), next = left.Count > 0 ? left[0] : (int?)null };
     }
 
     private object Ics(DateOnly weekStart)
@@ -447,8 +543,12 @@ internal sealed partial class Session
         var week = saved.Week;
         var rows = _coworkers.Load(weekStart);
         var open = day is null ? DateOnly.FromDateTime(DateTime.Today) : DateOnly.ParseExact(day, "yyyy-MM-dd", Inv);
+        // The other stored weeks: a swipe moves to the one after or before.
+        var others = _weeks.Recent(60).Select(w => w.Week.WeekStart).Order().ToList();
         return new
         {
+            later = others.Where(w => w > weekStart).Select(w => w.ToString("yyyy-MM-dd", Inv)).FirstOrDefault(),
+            earlier = others.Where(w => w < weekStart).Select(w => w.ToString("yyyy-MM-dd", Inv)).LastOrDefault(),
             title = $"Week of {week.WeekStart.ToString("MMM d", Inv)}",
             week = week.WeekStart.ToString("yyyy-MM-dd", Inv),
             open = Math.Max(0, week.Days.ToList().FindIndex(d => d.Date == open)),

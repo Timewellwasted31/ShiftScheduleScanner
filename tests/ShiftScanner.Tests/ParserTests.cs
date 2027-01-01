@@ -734,3 +734,109 @@ public class CalendarFileTests
         Assert.Contains(new string('x', 90), text.Replace("\r\n ", ""));
     }
 }
+
+/// <summary>A day the reader would not decide, answered by the user.</summary>
+public class WeekDecisionTests
+{
+    /// <summary>Week 30 with one cell's role replaced by one the profile doesn't know.</summary>
+    private static (WeekResult Week, UserProfile Profile, int Day) UnknownRoleWeek()
+    {
+        var profile = SampleProfile.Create();
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        var clean = new WeekParser(profile).Parse(ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30")));
+        var day = Enumerable.Range(0, 7).First(i => clean.Days[i].Kind == DayKind.Shift);
+        var times = reading.Cells[day].Text.Split('\n')[0];
+        reading.Cells[day] = new CellReading(times + "\nKeyholder Opening") { Hints = new() { HasInk = true } };
+        return (new WeekParser(profile).Parse(reading), profile, day);
+    }
+
+    [Fact]
+    public void An_unknown_role_waits_for_the_user_and_offers_the_printed_text()
+    {
+        var (week, _, day) = UnknownRoleWeek();
+        Assert.Equal(DayKind.Unresolved, week.Days[day].Kind);
+        Assert.Equal([day], WeekDecision.Pending(week));
+        Assert.Equal("Keyholder Opening", WeekDecision.PrintedRoleText(week.Days[day]));
+        Assert.Contains(week.Flags, f => f.Code == FlagCode.NetHoursMismatch);
+    }
+
+    [Fact]
+    public void Saying_it_is_a_shift_clears_the_question_and_the_total_matches_again()
+    {
+        var (week, profile, day) = UnknownRoleWeek();
+        var d = week.Days[day];
+        var decided = WeekDecision.Shift(week, day, d.Start!.Value, d.End!.Value, "Keyholder Opening", profile, null);
+        Assert.Equal(DayKind.Shift, decided.Days[day].Kind);
+        Assert.Equal("Keyholder Opening", decided.Days[day].PrintedRole);
+        Assert.Empty(WeekDecision.Pending(decided));
+        Assert.DoesNotContain(decided.Flags, f => f.Severity == FlagSeverity.NeedsDecision);
+        Assert.Equal(decided.PrintedNetHours, decided.CalculatedNetHours);
+        Assert.Contains(CalendarPlanner.Plan(decided, profile), e => e.Date == d.Date);
+        // The week the user was shown is not changed behind their back.
+        Assert.Equal(DayKind.Unresolved, week.Days[day].Kind);
+    }
+
+    [Fact]
+    public void Saying_it_is_a_day_off_leaves_the_printed_total_in_question()
+    {
+        var (week, profile, day) = UnknownRoleWeek();
+        var decided = WeekDecision.Off(week, day, profile, null);
+        Assert.Equal(DayKind.Off, decided.Days[day].Kind);
+        Assert.Empty(WeekDecision.Pending(decided));
+        var mismatch = Assert.Single(decided.Flags, f => f.Code == FlagCode.NetHoursMismatch);
+        Assert.DoesNotContain("awaiting a decision", mismatch.Message);
+    }
+
+    [Fact]
+    public void Different_times_from_the_user_are_used_and_counted()
+    {
+        var (week, profile, day) = UnknownRoleWeek();
+        var decided = WeekDecision.Shift(week, day, new TimeOnly(22, 0), new TimeOnly(6, 0), null, profile, null);
+        Assert.True(decided.Days[day].EndsNextDay);
+        Assert.Equal(8, decided.Days[day].LengthHours);
+        Assert.Null(decided.Days[day].PrintedRole);
+    }
+
+    [Fact]
+    public void One_answer_about_a_role_settles_the_other_days_held_back_only_for_it()
+    {
+        var profile = SampleProfile.Create();
+        var reading = ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30"));
+        var clean = new WeekParser(profile).Parse(ExpectedWeeks.CleanReading(ExpectedWeeks.ById("week30")));
+        var shifts = Enumerable.Range(0, 7).Where(i => clean.Days[i].Kind == DayKind.Shift).Take(3).ToList();
+        foreach (var i in shifts)
+            reading.Cells[i] = new CellReading(reading.Cells[i].Text.Split('\n')[0] + "\nKeyholder Opening") { Hints = new() { HasInk = true } };
+        // The third also has a line through it: that is a different question and stays open.
+        reading.Cells[shifts[2]] = reading.Cells[shifts[2]] with { Hints = new() { HasInk = true, StrikeThrough = true } };
+        var week = new WeekParser(profile).Parse(reading);
+
+        Assert.Equal([shifts[1]], WeekDecision.SameRoleOnly(week, shifts[0]));
+        var d = week.Days[shifts[0]];
+        var decided = WeekDecision.Shift(week, shifts[0], d.Start!.Value, d.End!.Value, "Keyholder Opening", profile, null);
+        decided = WeekDecision.SettleSameRole(decided, [shifts[1]], "Keyholder Opening", profile, null);
+        Assert.Equal([shifts[2]], WeekDecision.Pending(decided));
+        Assert.Equal(clean.Days[shifts[1]].Start, decided.Days[shifts[1]].Start);
+    }
+
+    [Fact]
+    public void A_cell_picture_is_kept_only_while_its_day_is_undecided()
+    {
+        var (week, profile, day) = UnknownRoleWeek();
+        var folder = Path.Combine(Path.GetTempPath(), "shift-scanner-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new WeekStore(folder);
+            var crops = Enumerable.Range(0, 7).Select(i => new Mat(40, 900, MatType.CV_8UC3, new Scalar(10 + i, 20, 30))).ToList();
+            store.KeepPictures(week, crops);
+            foreach (var c in crops) c.Dispose();
+            var kept = store.LoadPicture(week.WeekStart, day);
+            Assert.NotNull(kept);
+            Assert.Equal(480, kept.Value.Width);
+            Assert.Equal((byte)(10 + day), kept.Value.Bgr[0]);
+            Assert.Single(Directory.GetFiles(folder, "cell-*"));
+            store.DeletePicture(week.WeekStart, day);
+            Assert.Null(store.LoadPicture(week.WeekStart, day));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+}

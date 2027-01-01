@@ -100,6 +100,70 @@ public sealed class WeekStore(string folder)
     {
         var path = PathFor(weekStart);
         if (File.Exists(path)) File.Delete(path);
+        DeletePictures(weekStart);
+    }
+
+    // ---- pictures of the cells that need the user's decision ----
+    // Only the user's own cell for a day the reader would not decide, so the question can show what was
+    // printed. Kept as plain pixels (every build can write those) and removed once the day is decided.
+
+    private const int PictureWidth = 480;
+    private string PictureFor(DateOnly weekStart, int day) => Path.Combine(Folder, $"cell-{weekStart:yyyy-MM-dd}-{day}.pix");
+
+    /// <summary>Keeps the cell pictures of the days that still need a decision; drops any others for that week.</summary>
+    public void KeepPictures(WeekResult week, IReadOnlyList<OpenCvSharp.Mat> dayCrops)
+    {
+        DeletePictures(week.WeekStart);
+        Directory.CreateDirectory(Folder);
+        for (var d = 0; d < week.Days.Count && d < dayCrops.Count && d < 7; d++)
+        {
+            var crop = dayCrops[d];
+            if (week.Days[d].Kind != DayKind.Unresolved || crop.Empty() || crop.Width < 4 || crop.Height < 4) continue;
+            using var bgr = new OpenCvSharp.Mat();
+            if (crop.Channels() == 1) OpenCvSharp.Cv2.CvtColor(crop, bgr, OpenCvSharp.ColorConversionCodes.GRAY2BGR);
+            else if (crop.Channels() == 4) OpenCvSharp.Cv2.CvtColor(crop, bgr, OpenCvSharp.ColorConversionCodes.BGRA2BGR);
+            else crop.CopyTo(bgr);
+            using var small = new OpenCvSharp.Mat();
+            if (bgr.Width > PictureWidth)
+                OpenCvSharp.Cv2.Resize(bgr, small, new OpenCvSharp.Size(PictureWidth, Math.Max(1, bgr.Height * PictureWidth / bgr.Width)), 0, 0, OpenCvSharp.InterpolationFlags.Area);
+            else bgr.CopyTo(small);
+            var pixels = new byte[small.Width * small.Height * 3];
+            for (var y = 0; y < small.Height; y++)
+                System.Runtime.InteropServices.Marshal.Copy(small.Ptr(y), pixels, y * small.Width * 3, small.Width * 3);
+            using var file = File.Create(PictureFor(week.WeekStart, d));
+            using var writer = new BinaryWriter(file);
+            writer.Write(small.Width);
+            writer.Write(small.Height);
+            writer.Write(pixels);
+        }
+    }
+
+    /// <summary>The kept picture of one day's cell (blue, green, red bytes per pixel), or null.</summary>
+    public (int Width, int Height, byte[] Bgr)? LoadPicture(DateOnly weekStart, int day)
+    {
+        var path = PictureFor(weekStart, day);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var reader = new BinaryReader(File.OpenRead(path));
+            int w = reader.ReadInt32(), h = reader.ReadInt32();
+            if (w is < 1 or > 4096 || h is < 1 or > 4096) return null;
+            var pixels = reader.ReadBytes(w * h * 3);
+            return pixels.Length == w * h * 3 ? (w, h, pixels) : null;
+        }
+        catch (IOException) { return null; }
+    }
+
+    public void DeletePicture(DateOnly weekStart, int day)
+    {
+        var path = PictureFor(weekStart, day);
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    public void DeletePictures(DateOnly weekStart)
+    {
+        if (!Directory.Exists(Folder)) return;
+        foreach (var path in Directory.GetFiles(Folder, $"cell-{weekStart:yyyy-MM-dd}-*.pix")) File.Delete(path);
     }
 
     public static bool SameShifts(WeekResult a, WeekResult b) =>

@@ -211,10 +211,15 @@ public sealed partial class ScheduleScanner(UserProfile profile, IOcrEngine ocr,
                 if (twice && !GridCompleteness.IsComplete(grid, scan.HMask!, scan.VMask!, layout.DayBands[d]!.Value, r))
                     cell = cell with { Hints = cell.Hints with { CutOff = true } };
                 var (day, flags) = parser.Parse(scan.Week.Days[d].Date, d, cell, scan.Reading.ColumnNotes[d], null);
-                var doubtful = twice && flags.Any(f => f.Severity == FlagSeverity.NeedsDecision);
+                // Only the times of a coworker's shift are kept, so a role the user's own profile doesn't
+                // know is no doubt about the shift: the times were read cleanly.
+                var questions = flags.Where(f => f.Severity == FlagSeverity.NeedsDecision && f.Code != FlagCode.UnknownRole).ToList();
+                var doubtful = twice && questions.Count > 0;
+                var roleOnly = day.Kind == DayKind.Unresolved && questions.Count == 0 && day is { Start: { } rs, End: { } re } && re > rs;
                 days[d] = day.Kind switch
                 {
                     _ when doubtful => Storage.CoworkerDay.Unreadable,
+                    _ when roleOnly => new Storage.CoworkerDay(day.Start!.Value, day.End!.Value),
                     DayKind.Shift when day is { Start: { } s, End: { } e } => new Storage.CoworkerDay(s, e),
                     DayKind.Unresolved => Storage.CoworkerDay.Unreadable,
                     _ => Storage.CoworkerDay.None,

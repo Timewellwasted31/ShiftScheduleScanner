@@ -16,6 +16,8 @@ public sealed class WeekPage : ContentPage
     private readonly Border _calendarCard = Card(new VerticalStackLayout());
     private readonly Border _coworkerCard = Card(new VerticalStackLayout());
     private readonly VerticalStackLayout _bottom = new() { Spacing = 2 };
+    /// <summary>Opens the question for the first day that still needs the user's answer; null when none does.</summary>
+    private readonly Func<Task>? _decide;
 
     public WeekPage(WeekResult week, bool setup, SavedWeek? saved = null)
     {
@@ -41,6 +43,12 @@ public sealed class WeekPage : ContentPage
             };
             row.Add(new VerticalStackLayout { Children = { new Label { Text = d.Date.ToString("ddd"), FontAttributes = FontAttributes.Bold, TextColor = Text, FontSize = 16 }, Small(d.Date.ToString("MMM d")) } }, 0, 0);
             row.Add(new Label { Text = what, TextColor = color, FontSize = 16, VerticalOptions = LayoutOptions.Center }, 1, 0);
+            if (d.Kind == DayKind.Unresolved && !setup && saved is not null)
+            {
+                var index = week.Days.ToList().IndexOf(d);
+                row.Add(Chip("Decide  ›", WarnSoft, Warn), 2, 0);
+                row.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new DecisionPage(saved, index))) });
+            }
             if (role.Length > 0)
                 row.Add(Chip(role, OkSoft, Primary), 2, 0);
             list.Children.Add(row);
@@ -55,6 +63,18 @@ public sealed class WeekPage : ContentPage
         foreach (var f in flags.Take(8))
             flagStack.Children.Add(Small("•  " + (f.DayIndex is { } i && i < week.Days.Count ? $"{week.Days[i].Date:ddd}: " : "") + f.Message, Text));
 
+        // Days waiting for the user's answer: the red card, and the red line under the calendar, open the question.
+        var undecided = !setup && saved is not null ? ShiftScanner.Core.Parsing.WeekDecision.Pending(week) : [];
+        if (undecided.Count > 0)
+        {
+            flagStack.Children.Add(new Label
+            {
+                Text = $"Tap to decide {string.Join(", ", undecided.Select(i => week.Days[i].Date.ToString("ddd")))}  ›",
+                TextColor = Warn, FontSize = 15, FontAttributes = FontAttributes.Bold, Margin = new Thickness(0, 6, 0, 0),
+            });
+            _decide = () => Navigation.PushAsync(new DecisionPage(saved!, undecided[0]));
+        }
+
         var total = week.PrintedNetHours is { } ph
             ? $"Printed total {ph:0.##} h · I count {week.CalculatedNetHours:0.##} h"
             : $"I count {week.CalculatedNetHours:0.##} h";
@@ -65,7 +85,9 @@ public sealed class WeekPage : ContentPage
             Body(setup ? "As I read it from your photo. If it's right, I'll remember how to read your schedule." : total, Muted),
             Card(list, stroke: Divider),
             setup ? Small(total) : new BoxView { HeightRequest = 0 },
-            Card(flagStack, background: flags.Count == 0 ? OkSoft : WarnSoft, stroke: flags.Count == 0 ? OkSoft : WarnSoft));
+            Card(flagStack, background: flags.Count == 0 ? OkSoft : WarnSoft, stroke: flags.Count == 0 ? OkSoft : WarnSoft)
+                .With(c => { if (_decide is { } go) c.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await go()) }); }));
+        if (_decide is { } open) _calendarCard.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await open()) });
         if (!setup && saved is not null) content.Children.Add(_calendarCard);
         if (!setup && saved is not null && (s.Profile!.KeepCoworkerShifts || s.Profile.Followers.Count > 0))
         {
@@ -175,7 +197,7 @@ public sealed class WeekPage : ContentPage
             : shifts == 0 ? "This week has no shifts to add."
             : $"{shifts} shift(s) ready to add to \"{s.Profile.TargetCalendarName}\".", Text));
         if (held.Count > 0)
-            lines.Children.Add(Small($"{string.Join(", ", held.Select(d => d.ToString("ddd")))} need{(held.Count == 1 ? "s" : "")} a look and won't be added.", Warn));
+            lines.Children.Add(Small($"{string.Join(", ", held.Select(d => d.ToString("ddd")))} need{(held.Count == 1 ? "s" : "")} a look and won't be added. Tap to decide  ›", Warn));
         _calendarCard.Content = lines;
         _calendarCard.BackgroundColor = _saved.InCalendar ? OkSoft : CardColor;
         _calendarCard.Stroke = _saved.InCalendar ? OkSoft : Divider;

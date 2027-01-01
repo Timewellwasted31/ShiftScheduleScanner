@@ -427,11 +427,15 @@ async function Confirm({ index }) {
 
 // ---- a week ----
 function weekParts(v) {
-  const days = h('div', { class: 'list' }, v.days.map(d => h('div', { class: 'row' },
+  // A day waiting for the user's answer opens its question; so does the red card.
+  const decide = i => () => show(Decide, { week: v.week, day: i });
+  const days = h('div', { class: 'list' }, v.days.map((d, i) => h('div', { class: 'row', style: d.decide ? 'cursor:pointer' : '', onclick: d.decide ? decide(i) : null },
     h('div', { style: 'width:74px' }, h('div', { style: 'font-weight:700;font-size:16px' }, d.dow), small(d.date)),
     h('div', { class: 'grow ' + (d.tone === 'warn' ? 'warn' : d.tone === 'muted' ? 'muted' : ''), style: 'font-size:16px' }, d.what),
-    d.role ? h('span', { class: 'chip' }, d.role) : null)));
-  const flags = card([heading(v.flagsOk ? 'Everything checks out' : 'Needs a look'), v.flagNote ? small(v.flagNote, 'ink') : null, v.flags.map(f => small('•  ' + f, 'ink'))], v.flagsOk ? 'ok' : 'bad');
+    d.decide ? h('span', { class: 'chip warn' }, 'Decide  ›') : d.role ? h('span', { class: 'chip' }, d.role) : null)));
+  const first = v.pending && v.pending.length ? decide(v.pending[0]) : null;
+  const flags = card([heading(v.flagsOk ? 'Everything checks out' : 'Needs a look'), v.flagNote ? small(v.flagNote, 'ink') : null, v.flags.map(f => small('•  ' + f, 'ink')),
+    v.pendingText ? h('p', { class: 'warn', style: 'font-weight:700;margin-top:6px' }, v.pendingText) : null], v.flagsOk ? 'ok' : 'bad', first);
   return { days: card([days]), flags };
 }
 
@@ -451,7 +455,8 @@ async function Week({ week, view }) {
   const parts = weekParts(v), kids = [label('YOUR WEEK'), title(v.title), body(v.lead, 'muted'), parts.days, parts.flags], bottom = [];
   if (v.saved && v.calendar) {
     const c = v.calendar;
-    kids.push(card([heading(c.heading), small(c.text, 'ink'), c.held ? small(c.held, 'warn') : null], c.made ? 'ok' : ''));
+    const first = v.pending && v.pending.length ? () => show(Decide, { week: v.week, day: v.pending[0] }) : null;
+    kids.push(card([heading(c.heading), small(c.text, 'ink'), c.held ? small(c.held + (first ? ' Tap to decide  ›' : ''), 'warn') : null], c.made ? 'ok' : '', first));
     if (c.shifts > 0) bottom.push(primary(c.made ? 'Make the calendar file again' : `Add ${c.shifts} shift(s) to my calendar`, () => addToCalendar(v.week)));
   }
   if (v.saved && v.coworkers) {
@@ -470,6 +475,46 @@ async function Week({ week, view }) {
     if (await confirmBox('Delete this week?', 'The week and its coworker shifts are removed from this device. Shifts already added to your calendar stay there.', 'Delete')) { await call('weekDelete', { week: v.week }); home(); }
   }));
   page(kids, bottom);
+}
+
+// One day the reader would not decide: the cell from the photo, what was read, and the user's answer.
+async function Decide({ week, day }) {
+  const v = await call('decide', { week, day });
+  if (v.error) return back();
+  let picture;
+  if (v.image) {
+    const canvas = h('canvas', { width: v.image.width, height: v.image.height, style: 'width:100%;max-height:240px;object-fit:contain;border-radius:8px;background:#fff' });
+    canvas.getContext('2d').putImageData(new ImageData(v.image.pixels, v.image.width, v.image.height), 0, 0);
+    picture = [small(v.caption, 'ink'), canvas];
+  } else picture = [small(v.noPicture, 'ink')];
+  const start = h('input', { type: 'time', value: v.start }), end = h('input', { type: 'time', value: v.end });
+  const role = h('input', { type: 'text', value: v.role, placeholder: 'optional', autocomplete: 'off' });
+  const remember = h('input', { type: 'checkbox', checked: true });
+  const act = async args => {
+    const r = await call('decideAct', { week: v.week, day: v.day, ...args });
+    if (r.error) return alertBox(r.title || 'Something went wrong', r.error);
+    // Straight on to the next day that needs an answer; otherwise back to the week, read again.
+    if (r.next !== null && r.next !== undefined) show(Decide, { week: v.week, day: r.next }, true);
+    else back();
+  };
+  const clock = t => { const [hh, mm] = t.split(':').map(Number); return `${hh % 12 || 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`; };
+  page([
+    h('p', { class: 'label warn' }, v.label), title(v.title),
+    card(picture),
+    card([heading("Why I didn't decide"), v.flags.map(f => small('•  ' + f, 'ink')), v.read ? small(v.read) : null], 'bad'),
+    card([heading('If you work that day'), small(v.timesNote, 'ink'),
+      h('div', { class: 'grid2', style: 'margin-top:6px' }, h('div', { class: 'field' }, label('Starts'), start), h('div', { class: 'field' }, label('Ends'), end)),
+      h('div', { class: 'field', style: 'margin-top:6px' }, label('Role, as it should show in your calendar'), role),
+      v.remember ? h('div', { class: 'row', style: 'margin-top:6px' }, h('div', { class: 'grow small ink' }, v.remember), h('label', { class: 'switch' }, remember, h('span'))) : null]),
+  ], [
+    primary('I work this shift', async () => {
+      if (!start.value || !end.value) return alertBox('Shift times', 'Set the start and end times from the schedule.');
+      if (end.value < start.value && !await confirmBox('Shift times', `${clock(start.value)} to ${clock(end.value)} ends the next day. Is that right?`, 'Yes, overnight', 'No, fix it')) return;
+      act({ kind: 'shift', start: start.value, end: end.value, role: role.value, remember: !!v.remember && remember.checked });
+    }),
+    secondary("I'm off that day", () => act({ kind: 'off' })),
+    textButton('Decide later', back),
+  ]);
 }
 
 function openText(phone, text) {
@@ -545,11 +590,21 @@ async function Coworkers({ week, day }) {
   }
   fill();
   const toWeek = () => show(Week, { week: v.week });
-  page([label("WHO'S WORKING"), title(v.title), h('div', { class: 'days' }, buttons), card([list]),
-    h('button', { class: 'swipe', onclick: toWeek }, 'Swipe left for the whole week  ›'),
+  // A swipe moves to the stored week after or before, on the same weekday; a double tap on the title opens the user's whole week.
+  const other = to => () => {
+    const [y, m, d] = to.split('-').map(Number), on = new Date(Date.UTC(y, m - 1, d + open));
+    show(Coworkers, { week: to, day: on.toISOString().slice(0, 10) }, true);
+  };
+  const head = title(v.title);
+  let lastTap = 0;
+  head.addEventListener('click', () => { const now = Date.now(); if (now - lastTap < 450) toWeek(); lastTap = now; });
+  const hint = [v.earlier && v.later ? 'Swipe left or right for the next or previous week.' : v.later ? 'Swipe left for the next week.' : v.earlier ? 'Swipe right for the previous week.' : '',
+    'Double-tap the week title for your whole week.'].filter(Boolean).join(' ');
+  page([label("WHO'S WORKING"), head, h('div', { class: 'days' }, buttons), card([list]),
+    h('p', { class: 'small', style: 'color:var(--primary);font-weight:600' }, hint),
     small('Read once from the photo and not double-checked like your own row. "Couldn\'t read" means something was printed that wasn\'t a clear shift.')],
     [secondary('Back', back)]);
-  swipes.left = toWeek; swipes.right = back;
+  swipes.left = v.later ? other(v.later) : null; swipes.right = v.earlier ? other(v.earlier) : null;
 }
 
 // ---- profile and options ----

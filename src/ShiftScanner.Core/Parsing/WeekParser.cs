@@ -29,10 +29,6 @@ public sealed partial class WeekParser(UserProfile profile, ShiftScanner.Core.Se
             flags.AddRange(f);
         }
 
-        // Hours-only schedules print the hours worked: no break rule applies.
-        decimal Paid(DayResult d) => template?.CellKind == ShiftScanner.Core.Setup.CellKind.Hours
-            ? (decimal)Math.Round(d.LengthHours, 2) : profile.BreakRule.PaidHours(d.LengthHours);
-        var calculated = days.Where(d => d.Kind == DayKind.Shift).Sum(Paid);
         // Net hours are whole quarter hours. A value that isn't one is a misread; a second read can stand in,
         // and two valid reads that differ are flagged.
         var mainHours = Quarter(ParseHours(reading.NetHoursCell?.Text));
@@ -41,21 +37,13 @@ public sealed partial class WeekParser(UserProfile profile, ShiftScanner.Core.Se
         if (mainHours is not null && altHours is not null && mainHours != altHours)
             flags.Add(new(FlagCode.ReadsDisagree, FlagSeverity.NeedsDecision,
                 $"Total Net Hours read as {mainHours:0.00} and {altHours:0.00}."));
+        var (calculated, mismatch) = CheckHours(days, printed, profile, template);
         if (printed is null)
         {
             flags.Add(new(FlagCode.NetHoursUnreadable, FlagSeverity.NeedsDecision,
                 $"Total Net Hours could not be read (\"{reading.NetHoursCell?.Text}\" / \"{reading.NetHoursCell?.AltText}\"); calculated {calculated:0.00}."));
         }
-        else if (printed != calculated)
-        {
-            var pending = days.Where(d => d.Kind == DayKind.Unresolved && d.Start is not null)
-                              .Sum(Paid);
-            var hint = pending > 0 && printed == calculated + pending
-                ? $" Counting the {pending:0.00}h awaiting a decision would match."
-                : "";
-            flags.Add(new(FlagCode.NetHoursMismatch, FlagSeverity.NeedsDecision,
-                $"Printed net hours {printed:0.00} ≠ calculated {calculated:0.00}. Whole week needs checking.{hint}"));
-        }
+        else if (mismatch is not null) flags.Add(mismatch);
         // When the printed total agrees with the independently calculated one, that agreement is the
         // confidence check; the reader's own confidence score adds nothing.
 
@@ -67,6 +55,26 @@ public sealed partial class WeekParser(UserProfile profile, ShiftScanner.Core.Se
             CalculatedNetHours = calculated,
             Flags = flags,
         };
+    }
+
+    /// <summary>
+    /// Paid hours of the days read as shifts, and the flag to raise when a printed total disagrees.
+    /// Also used after the user decides a day, so the total is always checked the same way.
+    /// </summary>
+    public static (decimal Calculated, Flag? Mismatch) CheckHours(IReadOnlyList<DayResult> days, decimal? printed,
+        UserProfile profile, ShiftScanner.Core.Setup.ScheduleTemplate? template)
+    {
+        // Hours-only schedules print the hours worked: no break rule applies.
+        decimal Paid(DayResult d) => template?.CellKind == ShiftScanner.Core.Setup.CellKind.Hours
+            ? (decimal)Math.Round(d.LengthHours, 2) : profile.BreakRule.PaidHours(d.LengthHours);
+        var calculated = days.Where(d => d.Kind == DayKind.Shift).Sum(Paid);
+        if (printed is null || printed == calculated) return (calculated, null);
+        var pending = days.Where(d => d.Kind == DayKind.Unresolved && d.Start is not null).Sum(Paid);
+        var hint = pending > 0 && printed == calculated + pending
+            ? $" Counting the {pending:0.00}h awaiting a decision would match."
+            : "";
+        return (calculated, new(FlagCode.NetHoursMismatch, FlagSeverity.NeedsDecision,
+            $"Printed net hours {printed:0.00} ≠ calculated {calculated:0.00}. Whole week needs checking.{hint}"));
     }
 
     private DateOnly ResolveWeekStart(WeekReading reading, DateOnly reference, List<Flag> flags)

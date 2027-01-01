@@ -177,16 +177,38 @@ public sealed class CoworkersPage : ContentPage
             _dayButtons.Add(b);
             days.Add(b, i, 0);
         }
+        // The other stored weeks: a swipe moves to the one after or before, on the same weekday.
+        var all = AppState.Current.Weeks.Recent(60).OrderBy(w => w.Week.WeekStart).ToList();
+        var later = all.FirstOrDefault(w => w.Week.WeekStart > week.WeekStart);
+        var earlier = all.LastOrDefault(w => w.Week.WeekStart < week.WeekStart);
+        async Task Go(SavedWeek? to)
+        {
+            if (to is null) return;
+            Navigation.InsertPageBefore(new CoworkersPage(to.Week, to.Week.Days[Math.Min(_day, to.Week.Days.Count - 1)].Date, to), this);
+            await Navigation.PopAsync(false);
+        }
+        var title = Title($"Week of {week.WeekStart:MMM d}");
+        if (saved is not null)
+            title.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                NumberOfTapsRequired = 2,
+                Command = new Command(async () => await Navigation.PushAsync(new WeekPage(week, setup: false, saved))),
+            });
+        var hints = new List<string>();
+        if (earlier is not null || later is not null)
+            hints.Add(earlier is not null && later is not null ? "Swipe left or right for the next or previous week."
+                : later is not null ? "Swipe left for the next week." : "Swipe right for the previous week.");
+        if (saved is not null) hints.Add("Double-tap the week title for your whole week.");
         Ui.Page(this, Stack(
                 Small("WHO'S WORKING", Primary),
-                Title($"Week of {week.WeekStart:MMM d}"),
+                title,
                 days,
                 Card(_list),
-                saved is null ? new BoxView { HeightRequest = 0 } : SwipeHint("Swipe left for the whole week  ›", () => Navigation.PushAsync(new WeekPage(week, setup: false, saved))),
+                hints.Count == 0 ? new BoxView { HeightRequest = 0 } : Small(string.Join(" ", hints), Primary),
                 Small("Read once from the photo and not double-checked like your own row. \"Couldn't read\" means something was printed that wasn't a clear shift.")),
             SecondaryButton("Back", () => Navigation.PopAsync()));
-        if (saved is not null) OnSwipe(this, SwipeDirection.Left, () => Navigation.PushAsync(new WeekPage(week, setup: false, saved)));
-        OnSwipe(this, SwipeDirection.Right, () => Navigation.PopAsync());
+        OnSwipe(this, SwipeDirection.Left, () => Go(later));
+        OnSwipe(this, SwipeDirection.Right, () => Go(earlier));
         Show();
     }
 
